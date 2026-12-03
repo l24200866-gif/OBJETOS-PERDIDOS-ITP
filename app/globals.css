@@ -1073,3 +1073,8 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .lost-pill { display: inline-flex; align-items: center; gap: 5px; border-radius: 20px; padding: 3px 9px; background: #fff5d6; color: #8a6300; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .lost-pill > span { width: 6px; height: 6px; border-radius: 50%; background: #e8b323; }
 .published-text strong { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Recuperar contraseña por correo */
+.recover-card { display: grid; gap: 14px; }
+.recover-card p { margin: 0; color: #50607a; font-size: 14px; line-height: 1.7; }
+.reset-link-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 10px; padding: 12px; background: #0050e4; color: #ffffff; font-weight: 700; text-decoration: none; }

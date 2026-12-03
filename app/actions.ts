@@ -7,6 +7,7 @@ import { pool } from '@/lib/db'
 import { ensureDatabase, publishReportAsItem } from '@/lib/db/setup'
 import type { AppUser, ChatDetail } from '@/lib/app-types'
 import { campusLocations } from '@/lib/campus'
+import { emailConfigured, verifyEmailConnection } from '@/lib/email'
 
 type ActionResult = { ok: true; folio?: string; message?: string } | { ok: false; error: string }
 
@@ -700,5 +701,38 @@ export async function confirmRecovered(conversationId: number): Promise<ActionRe
     return { ok: true, message: '¡Qué bueno que lo recuperaste! El caso quedó cerrado.' }
   } catch (error) {
     return failure(error)
+  }
+}
+
+// ---------- Recuperar contraseña por correo institucional ----------
+
+// Acepta el No.Control (estudiantes) o el correo institucional (personal).
+// Por seguridad, la respuesta es la misma aunque la cuenta no exista.
+export async function requestPasswordResetEmail(identifier: string): Promise<ActionResult> {
+  try {
+    await ensureDatabase()
+    const value = identifier?.trim().toLowerCase() ?? ''
+    if (!/^\d{8}$/.test(value) && !/^[^\s@]+@pachuca\.tecnm\.mx$/.test(value)) {
+      return { ok: false, error: 'Escribe tu No.Control de 8 dígitos o tu correo institucional @pachuca.tecnm.mx.' }
+    }
+    if (!emailConfigured() || !(await verifyEmailConnection())) {
+      return { ok: false, error: 'El envío de correos no está disponible en este momento. Acude al Departamento de Sistemas para restablecer tu contraseña.' }
+    }
+    const { rows } = await pool.query(
+      `SELECT "email" FROM "user" WHERE ("username" = $1 OR lower("email") = $1) AND "status" IN ('active', 'pending') LIMIT 1`,
+      [value],
+    )
+    if (rows[0]) {
+      await auth.api.requestPasswordReset({ body: { email: rows[0].email, redirectTo: '/restablecer' }, headers: await headers() })
+    }
+    const masked = rows[0] ? rows[0].email.replace(/^(.{2}).*(@.*)$/, '$1•••$2') : null
+    return {
+      ok: true,
+      message: masked
+        ? `Te enviamos un enlace a ${masked}. Revisa tu bandeja de entrada (y la carpeta de correo no deseado). El enlace vence en 1 hora.`
+        : 'Si la cuenta existe, te enviamos un enlace a tu correo institucional. Revisa tu bandeja de entrada y la carpeta de correo no deseado.',
+    }
+  } catch {
+    return { ok: false, error: 'No se pudo enviar el correo. Inténtalo de nuevo en unos minutos.' }
   }
 }

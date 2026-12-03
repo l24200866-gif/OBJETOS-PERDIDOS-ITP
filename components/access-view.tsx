@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { authClient } from '@/lib/auth-client'
 import { isStaffEmail, staffPositions } from '@/lib/campus'
 import { TermsDialog } from '@/components/terms-dialog'
+import { requestPasswordResetEmail } from '@/app/actions'
 
 type AccessMode = 'login' | 'register' | 'recover'
 
@@ -25,6 +26,7 @@ export function AccessView() {
 
   // Aviso cuando la sesión se cerró por inactividad
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('recuperar') === '1') setMode('recover')
     if (new URLSearchParams(window.location.search).get('motivo') === 'inactividad') {
       setMessage('Tu sesión se cerró después de 15 minutos sin actividad. Vuelve a iniciar sesión.')
     }
@@ -37,7 +39,18 @@ export function AccessView() {
     setError('')
 
     if (isRecover) {
-      setMessage('Para restablecer tu contraseña, acude al Departamento de Sistemas con tu credencial.')
+      // Se envía un enlace al correo institucional de la cuenta
+      const identifier = String(new FormData(event.currentTarget).get('identifier') ?? '')
+      setIsSubmitting(true)
+      try {
+        const result = await requestPasswordResetEmail(identifier)
+        if (result.ok) setMessage(result.message ?? 'Revisa tu correo institucional.')
+        else setError(result.error)
+      } catch {
+        setError('No se pudo enviar el correo. Inténtalo de nuevo.')
+      } finally {
+        setIsSubmitting(false)
+      }
       return
     }
 
@@ -117,7 +130,7 @@ export function AccessView() {
       <section className="access-form-side"><div className="access-form-wrap"><div className="mobile-access-brand"><span className="brand-mark brand-mark--logo"><img src="/logos/itp.png" alt="Logo ITP" /></span><span className="access-form-brand-text"><small>TECNOLÓGICO NACIONAL DE MÉXICO</small><strong>Campus Pachuca</strong></span><img className="access-tecnm" src="/logos/tecnm.png" alt="Logo TecNM" /></div><div className="access-heading"><span className="access-eyebrow">{isRecover ? 'RECUPERA TU ACCESO' : isRegister ? 'ÚNETE A LA COMUNIDAD' : 'BIENVENIDA DE VUELTA'}</span><h2>{isRecover ? 'Recuperar contraseña' : isRegister ? 'Crear una cuenta' : 'Inicia sesión'}</h2><p>{isRecover ? 'Te ayudamos a recuperar el acceso a tu cuenta.' : isRegister ? 'Regístrate con tu correo institucional.' : 'Ingresa con tu cuenta institucional para continuar.'}</p></div>
         {message && <div className="access-message" role="status"><ShieldCheck size={16} /> {message}</div>}
         {error && <div className="access-message" role="alert">{error}</div>}
-        {isRecover ? <div className="recover-card"><span className="recover-icon"><KeyRound /></span><p>Este sistema no envía correos para restablecer contraseñas.</p><p>Acude con el administrador del Departamento de Sistemas y comparte tu matrícula o tu correo institucional.</p><Button variant="outline" onClick={() => { setMessage(''); setMode('login') }}><ArrowLeft data-icon="inline-start" /> Volver al inicio de sesión</Button></div> : <form className="access-form" aria-busy={isSubmitting} onKeyDownCapture={(event) => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault() }} onSubmit={handleSubmit}>
+        {isRecover ? <form className="access-form recover-card" aria-busy={isSubmitting} onSubmit={handleSubmit}><span className="recover-icon"><KeyRound /></span><p>Escribe tu No.Control (estudiantes) o tu correo institucional (personal). Te enviaremos un enlace a tu correo <strong>@pachuca.tecnm.mx</strong> para que elijas una contraseña nueva.</p><label className="form-label" htmlFor="identifier">No.Control o correo institucional<span>*</span><input id="identifier" name="identifier" placeholder="Ej. 24200123 o nombre.apellido@pachuca.tecnm.mx" autoComplete="username" maxLength={80} required /></label><Button type="submit" className="access-submit" disabled={isSubmitting}>{isSubmitting ? 'Enviando…' : 'Enviar enlace a mi correo'} <ArrowRight data-icon="inline-end" /></Button><Button type="button" variant="outline" onClick={() => { setMessage(''); setError(''); setMode('login') }}><ArrowLeft data-icon="inline-start" /> Volver al inicio de sesión</Button></form> : <form className="access-form" aria-busy={isSubmitting} onKeyDownCapture={(event) => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault() }} onSubmit={handleSubmit}>
           {isRegister && <div className="account-type-switch" role="radiogroup" aria-label="Tipo de cuenta"><button type="button" role="radio" aria-checked={accountType === 'student'} className={accountType === 'student' ? 'active' : ''} onClick={() => { setAccountType('student'); setError('') }}><GraduationCap size={17} /> Estudiante</button><button type="button" role="radio" aria-checked={accountType === 'staff'} className={accountType === 'staff' ? 'active' : ''} onClick={() => { setAccountType('staff'); setError('') }}><BriefcaseBusiness size={17} /> Personal o docente</button></div>}
           {isStaff && <p className="staff-note">El personal administrativo y los docentes se registran con su correo institucional (nombre.apellido@pachuca.tecnm.mx). Después deberás subir un documento que acredite tu puesto y la administración validará tu cuenta.</p>}
           {isRegister && <div className="access-fields-two"><label className="form-label" htmlFor="first-name">Nombre(s)<span>*</span><input id="first-name" name="first-name" placeholder="Ana" autoComplete="given-name" required /></label><label className="form-label" htmlFor="last-name">Apellidos<span>*</span><input id="last-name" name="last-name" placeholder="López" autoComplete="family-name" required /></label></div>}

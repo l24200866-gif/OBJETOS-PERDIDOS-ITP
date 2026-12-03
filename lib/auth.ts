@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { username } from 'better-auth/plugins'
 import { pool } from '@/lib/db'
+import { resetPasswordEmail, sendEmail } from '@/lib/email'
 import { controlNumberStatus, isStaffEmail, staffPositions } from '@/lib/campus'
 
 const allowedPrograms = new Set([
@@ -25,6 +26,13 @@ export const auth = betterAuth({
     enabled: true,
     autoSignIn: false,
     minPasswordLength: 8,
+    // Cambio de contraseña por correo institucional: el enlace vence en 1 hora
+    resetPasswordTokenExpiresIn: 60 * 60,
+    revokeSessionsOnPasswordReset: true,
+    sendResetPassword: async ({ user, url }) => {
+      const message = resetPasswordEmail(user.name, url)
+      await sendEmail({ to: user.email, ...message })
+    },
   },
   user: {
     additionalFields: {
