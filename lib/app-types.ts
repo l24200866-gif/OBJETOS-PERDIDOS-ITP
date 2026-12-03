@@ -100,10 +100,13 @@ export type AdminUserRow = {
   status: string
   semester: number | null
   createdAt: string
+  idStatus: string
+  idNote: string | null
+  idUploadedAt: string | null
 }
 
 export type AdminData = {
-  metrics: { pendingReports: number; openClaims: number; availableItems: number; returnedThisMonth: number; pendingAccounts: number }
+  metrics: { pendingReports: number; openClaims: number; availableItems: number; returnedThisMonth: number; pendingAccounts: number; pendingIds: number }
   weekly: { label: string; total: number }[]
   weeklyTotal: number
   reports: AdminReport[]

@@ -363,3 +363,58 @@ export async function deleteAccount(userId: string): Promise<ActionResult> {
     return failure(error)
   }
 }
+
+// ---------- Credencial institucional ----------
+
+const MAX_ID_IMAGE_LENGTH = 2_500_000
+
+export async function uploadIdDocument(image: string): Promise<ActionResult> {
+  try {
+    const user = await requireUser()
+    if (typeof image !== 'string' || !image.startsWith('data:image/') || image.length > MAX_ID_IMAGE_LENGTH) {
+      return { ok: false, error: 'Sube una foto clara de tu credencial en formato JPG o PNG.' }
+    }
+    await pool.query(
+      `INSERT INTO "id_documents" ("userId", "image", "status", "uploadedAt") VALUES ($1, $2, 'uploaded', now())
+       ON CONFLICT ("userId") DO UPDATE SET "image" = $2, "status" = 'uploaded', "adminNote" = NULL, "uploadedAt" = now(), "reviewedAt" = NULL`,
+      [user.id, image],
+    )
+    revalidatePath('/')
+    return { ok: true, message: 'Tu credencial se subió correctamente.' }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+export async function getIdDocumentImage(userId: string): Promise<{ ok: true; image: string } | { ok: false; error: string }> {
+  try {
+    await requireAdmin()
+    const { rows } = await pool.query('SELECT "image" FROM "id_documents" WHERE "userId" = $1', [userId])
+    if (!rows[0]) return { ok: false, error: 'Este usuario todavía no sube su credencial.' }
+    return { ok: true, image: rows[0].image }
+  } catch (error) {
+    return failure(error) as { ok: false; error: string }
+  }
+}
+
+export async function reviewIdDocument(userId: string, decision: 'verified' | 'rejected', note: string): Promise<ActionResult> {
+  try {
+    await requireAdmin()
+    const reason = note?.trim() || null
+    if (decision === 'rejected' && !reason) return { ok: false, error: 'Escribe por qué se rechaza la credencial (por ejemplo, la foto no se lee).' }
+    const result = await pool.query(
+      'UPDATE "id_documents" SET "status" = $2, "adminNote" = $3, "reviewedAt" = now() WHERE "userId" = $1 RETURNING "userId"',
+      [userId, decision, reason],
+    )
+    if (!result.rowCount) return { ok: false, error: 'Este usuario todavía no sube su credencial.' }
+    await notify(
+      userId,
+      decision === 'verified' ? 'Credencial verificada' : 'Credencial rechazada',
+      decision === 'verified' ? 'El administrador verificó tu credencial institucional.' : `Tu credencial fue rechazada: ${reason}${reason && /[.!?]$/.test(reason) ? '' : '.'} La próxima vez que entres tendrás que subirla de nuevo.`,
+    )
+    revalidatePath('/')
+    return { ok: true, message: decision === 'verified' ? 'La credencial quedó verificada.' : 'La credencial se rechazó; el estudiante deberá subirla de nuevo.' }
+  } catch (error) {
+    return failure(error)
+  }
+}

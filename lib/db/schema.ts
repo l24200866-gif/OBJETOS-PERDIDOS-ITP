@@ -117,3 +117,13 @@ export const notifications = pgTable('notifications', {
   read: boolean('read').notNull().default(false),
   createdAt: timestamp('createdAt', { withTimezone: true }).notNull().defaultNow(),
 })
+
+// Credencial institucional que sube cada estudiante (solo la ve el administrador)
+export const idDocuments = pgTable('id_documents', {
+  userId: text('userId').primaryKey().references(() => user.id, { onDelete: 'cascade' }),
+  image: text('image').notNull(),
+  status: text('status').notNull().default('uploaded'),
+  adminNote: text('adminNote'),
+  uploadedAt: timestamp('uploadedAt', { withTimezone: true }).notNull().defaultNow(),
+  reviewedAt: timestamp('reviewedAt', { withTimezone: true }),
+})

@@ -4,33 +4,9 @@ import { useState } from 'react'
 import { ArrowLeft, ArrowRight, Camera, CheckCircle2, FileCheck2, MapPin, ShieldCheck, UploadCloud } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { createReport } from '@/app/actions'
+import { compressImage } from '@/lib/image'
 import { campusLocations } from '@/lib/campus'
 
-// Reduce la foto antes de enviarla para que se guarde rápido en la base de datos
-function compressImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('No se pudo leer la imagen.'))
-    reader.onload = () => {
-      const image = new Image()
-      image.onerror = () => reject(new Error('No se pudo leer la imagen.'))
-      image.onload = () => {
-        const scale = Math.min(1, 900 / Math.max(image.width, image.height))
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.round(image.width * scale)
-        canvas.height = Math.round(image.height * scale)
-        const context = canvas.getContext('2d')
-        if (!context) return reject(new Error('No se pudo procesar la imagen.'))
-        context.fillStyle = '#ffffff'
-        context.fillRect(0, 0, canvas.width, canvas.height)
-        context.drawImage(image, 0, 0, canvas.width, canvas.height)
-        resolve(canvas.toDataURL('image/jpeg', 0.78))
-      }
-      image.src = String(reader.result)
-    }
-    reader.readAsDataURL(file)
-  })
-}
 
 export function ReportForm({ categories, onCancel, onComplete }: { categories: string[]; onCancel: () => void; onComplete: (reference: string) => void }) {
   const [type, setType] = useState<'lost' | 'found'>('lost')

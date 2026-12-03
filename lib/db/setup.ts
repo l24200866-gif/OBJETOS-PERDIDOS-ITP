@@ -115,6 +115,15 @@ CREATE TABLE IF NOT EXISTS "claims" (
   "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS "id_documents" (
+  "userId" text PRIMARY KEY REFERENCES "user"("id") ON DELETE CASCADE,
+  "image" text NOT NULL,
+  "status" text NOT NULL DEFAULT 'uploaded',
+  "adminNote" text,
+  "uploadedAt" timestamptz NOT NULL DEFAULT now(),
+  "reviewedAt" timestamptz
+);
+
 CREATE TABLE IF NOT EXISTS "notifications" (
   "id" serial PRIMARY KEY,
   "userId" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
