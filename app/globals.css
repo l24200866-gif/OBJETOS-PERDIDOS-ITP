@@ -94,7 +94,7 @@
 @layer base {
   * { @apply border-border outline-ring/50; }
   html { min-width: 320px; background: var(--canvas); }
-  body { @apply bg-background text-foreground; margin: 0; font-family: "Segoe UI", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { @apply bg-background text-foreground; margin: 0; font-family: "Inter Variable", "Segoe UI", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
   button, input, textarea, select { font: inherit; }
   button { cursor: pointer; }
   button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid #8798b1; outline-offset: 2px; }
@@ -1078,3 +1078,6 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .recover-card { display: grid; gap: 14px; }
 .recover-card p { margin: 0; color: #50607a; font-size: 14px; line-height: 1.7; }
 .reset-link-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 10px; padding: 12px; background: #0050e4; color: #ffffff; font-weight: 700; text-decoration: none; }
+
+/* Misma letra en cualquier dispositivo (no depende de la fuente del celular) */
+html, body, button, input, select, textarea { font-family: "Inter Variable", "Segoe UI", Arial, sans-serif; }
