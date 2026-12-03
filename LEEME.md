@@ -51,3 +51,5 @@ Los registros nuevos deben usar un correo `@pachuca.tecnm.mx`.
    - `npm install`
    - `npm run dev`
 5. Abre http://localhost:3000 en Chrome.
+
+Última publicación: diciembre 2026.
