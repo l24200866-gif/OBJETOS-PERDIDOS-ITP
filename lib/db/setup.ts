@@ -215,8 +215,12 @@ async function seed() {
   await pool.query(`UPDATE "items" i SET "reviewedAt" = i."createdAt" FROM "reports" r
     WHERE i."reportId" = r."id" AND i."reviewedAt" IS NULL AND r."adminComment" IS NOT NULL`)
   // Reportes que quedaron esperando aprobación con el flujo anterior: se publican ya (el admin los revisa después)
-  const waiting = await pool.query(`SELECT * FROM "reports" r WHERE r."status" = 'review' AND NOT EXISTS (SELECT 1 FROM "items" i WHERE i."reportId" = r."id")`)
-  for (const report of waiting.rows) await publishReportAsItem(report)
+  // (también los perdidos que se aprobaron antes y nunca llegaron al catálogo)
+  const waiting = await pool.query(`SELECT * FROM "reports" r WHERE r."status" IN ('review', 'published') AND NOT EXISTS (SELECT 1 FROM "items" i WHERE i."reportId" = r."id")`)
+  for (const report of waiting.rows) {
+    await publishReportAsItem(report)
+    if (report.status === 'published') await pool.query(`UPDATE "items" SET "reviewedAt" = now() WHERE "reportId" = $1`, [report.id])
+  }
   await pool.query(`UPDATE "reports" SET "status" = 'published' WHERE "status" = 'review'`)
 
   // Mantiene los objetos de ejemplo con los lugares actuales (Edificio Y y alrededores)
