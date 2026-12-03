@@ -106,6 +106,8 @@ CREATE TABLE IF NOT EXISTS "items" (
 );
 
 ALTER TABLE "items" ADD COLUMN IF NOT EXISTS "adminNote" text;
+ALTER TABLE "items" ADD COLUMN IF NOT EXISTS "itemType" text NOT NULL DEFAULT 'found';
+ALTER TABLE "items" ADD COLUMN IF NOT EXISTS "reviewedAt" timestamptz;
 
 CREATE TABLE IF NOT EXISTS "claims" (
   "id" serial PRIMARY KEY,
@@ -207,6 +209,16 @@ async function seed() {
     }
   }
 
+  // Los objetos de ejemplo ya están revisados por la administración
+  await pool.query(`UPDATE "items" SET "reviewedAt" = "createdAt" WHERE "reviewedAt" IS NULL AND "reportId" IS NULL`)
+  // Los objetos que se publicaron cuando el admin aprobaba antes de publicar ya fueron revisados
+  await pool.query(`UPDATE "items" i SET "reviewedAt" = i."createdAt" FROM "reports" r
+    WHERE i."reportId" = r."id" AND i."reviewedAt" IS NULL AND r."adminComment" IS NOT NULL`)
+  // Reportes que quedaron esperando aprobación con el flujo anterior: se publican ya (el admin los revisa después)
+  const waiting = await pool.query(`SELECT * FROM "reports" r WHERE r."status" = 'review' AND NOT EXISTS (SELECT 1 FROM "items" i WHERE i."reportId" = r."id")`)
+  for (const report of waiting.rows) await publishReportAsItem(report)
+  await pool.query(`UPDATE "reports" SET "status" = 'published' WHERE "status" = 'review'`)
+
   // Mantiene los objetos de ejemplo con los lugares actuales (Edificio Y y alrededores)
   for (const item of seedItems) {
     await pool.query(
@@ -216,6 +228,38 @@ async function seed() {
   }
 
   for (const account of demoAccounts) await createAccountIfMissing(account)
+}
+
+const kindImages: Record<string, string | null> = {
+  credential: '/objetos/credencial.svg',
+  usb: '/objetos/usb.svg',
+  calculator: '/objetos/calculadora.svg',
+  backpack: '/objetos/mochila.svg',
+  headphones: '/objetos/audifonos.svg',
+  keys: '/objetos/llaves.svg',
+  other: null,
+}
+
+export function guessKind(name: string) {
+  const text = name.toLowerCase()
+  if (/credencial|identificaci|ine\b|tarjeta/.test(text)) return 'credential'
+  if (/usb|memoria|pendrive/.test(text)) return 'usb'
+  if (/calculadora/.test(text)) return 'calculator'
+  if (/mochila|bolsa|maleta/.test(text)) return 'backpack'
+  if (/aud[ií]fono|auricular|airpods/.test(text)) return 'headphones'
+  if (/llave/.test(text)) return 'keys'
+  return 'other'
+}
+
+// Publica un reporte en el catálogo de inmediato (perdido o encontrado)
+export async function publishReportAsItem(report: { id: number; folio: string; type: string; name: string; category: string; location: string; description: string; image: string | null; createdAt?: Date }) {
+  const kind = guessKind(report.name)
+  const colors = ['sage', 'blue', 'gold', 'rose', 'violet', 'mint']
+  await pool.query(
+    `INSERT INTO "items" ("folio", "name", "category", "location", "description", "kind", "color", "image", "status", "reportId", "itemType", "foundAt")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'available', $9, $10, COALESCE($11, now())) ON CONFLICT ("folio") DO NOTHING`,
+    [report.folio, report.name, report.category, report.location, report.description, kind, colors[report.id % colors.length], report.image || kindImages[kind], report.id, report.type === 'lost' ? 'lost' : 'found', report.createdAt ?? null],
+  )
 }
 
 let setupPromise: Promise<void> | null = null

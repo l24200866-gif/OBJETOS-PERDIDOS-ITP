@@ -12,6 +12,7 @@ const statusClasses: Record<string, string> = {
   Entregado: 'status-published',
   Aprobada: 'status-identified',
   Rechazado: 'status-rejected',
+  'Dado de baja': 'status-rejected',
 }
 
 export function RecordsView({ records: allRecords }: { records: StudentRecord[] }) {

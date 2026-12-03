@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
-import { ensureDatabase } from '@/lib/db/setup'
+import { ensureDatabase, publishReportAsItem } from '@/lib/db/setup'
 import type { AppUser, ChatDetail } from '@/lib/app-types'
 import { campusLocations } from '@/lib/campus'
 
@@ -104,12 +104,14 @@ export async function createReport(input: {
     const image = input.image && input.image.startsWith('data:image/') && input.image.length < MAX_IMAGE_LENGTH ? input.image : null
 
     const folio = await nextFolio('OBJ')
-    await pool.query(
-      `INSERT INTO "reports" ("folio", "userId", "type", "name", "category", "date", "description", "location", "image")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    // El reporte se publica de inmediato en el catálogo; la administración lo revisa después
+    const created = await pool.query(
+      `INSERT INTO "reports" ("folio", "userId", "type", "name", "category", "date", "description", "location", "image", "status")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'published') RETURNING *`,
       [folio, user.id, input.type, name, input.category, input.date, description, input.location, image],
     )
-    await notify(user.id, 'Reporte recibido', `Tu reporte ${folio} (${name}) está en revisión.`)
+    await publishReportAsItem(created.rows[0])
+    await notify(user.id, 'Reporte publicado', `Tu reporte ${folio} (${name}) ya aparece en el catálogo. La administración lo revisará y puede darlo de baja si no cumple los términos.`)
     revalidatePath('/')
     return { ok: true, folio }
   } catch (error) {
@@ -123,9 +125,10 @@ export async function createClaim(itemId: number, details: string): Promise<Acti
     const text = details?.trim()
     if (!text || text.length < 12) return { ok: false, error: 'Describe al menos un rasgo que no aparece en la publicación.' }
 
-    const { rows } = await pool.query('SELECT "id", "name", "status" FROM "items" WHERE "id" = $1', [itemId])
+    const { rows } = await pool.query('SELECT "id", "name", "status", "itemType" FROM "items" WHERE "id" = $1', [itemId])
     const item = rows[0]
     if (!item) return { ok: false, error: 'El objeto ya no existe.' }
+    if (item.itemType === 'lost') return { ok: false, error: 'Este objeto está reportado como perdido. Si lo encontraste, avísale al dueño.' }
     if (item.status !== 'available') return { ok: false, error: 'Este objeto ya tiene una solicitud en proceso o fue entregado.' }
 
     const folio = await nextFolio('SOL')
@@ -152,43 +155,37 @@ export async function markNotificationsRead(): Promise<ActionResult> {
 
 // ---------- Administrador ----------
 
-export async function reviewReport(reportId: number, decision: 'approve' | 'reject', comment: string): Promise<ActionResult> {
+// La administración revisa los reportes ya publicados: los mantiene o los da de baja
+export async function reviewPublication(reportId: number, decision: 'keep' | 'remove', comment: string): Promise<ActionResult> {
   try {
     await requireAdmin()
     const note = comment?.trim() || null
-    if (decision === 'reject' && !note) return { ok: false, error: 'Escribe el motivo antes de rechazar el reporte.' }
-
-    const { rows } = await pool.query('SELECT * FROM "reports" WHERE "id" = $1', [reportId])
+    if (decision === 'remove' && !note) return { ok: false, error: 'Escribe el motivo para dar de baja la publicación.' }
+    const { rows } = await pool.query(
+      `SELECT r.*, i."id" AS "itemId", i."status" AS "itemStatus" FROM "reports" r LEFT JOIN "items" i ON i."reportId" = r."id" WHERE r."id" = $1`,
+      [reportId],
+    )
     const report = rows[0]
     if (!report) return { ok: false, error: 'El reporte ya no existe.' }
-    if (report.status !== 'review') return { ok: false, error: 'Este reporte ya fue revisado.' }
 
-    if (decision === 'reject') {
-      await pool.query(`UPDATE "reports" SET "status" = 'rejected', "adminComment" = $2 WHERE "id" = $1`, [reportId, note])
-      await notify(report.userId, 'Reporte rechazado', `Tu reporte ${report.folio} fue rechazado. Motivo: ${note}`)
+    if (decision === 'keep') {
+      await pool.query(`UPDATE "reports" SET "adminComment" = COALESCE($2, "adminComment") WHERE "id" = $1`, [reportId, note])
+      if (report.itemId) await pool.query(`UPDATE "items" SET "reviewedAt" = now() WHERE "id" = $1`, [report.itemId])
+      if (note) await notify(report.userId, 'Reporte revisado', `La administración revisó tu reporte ${report.folio}: ${note}`)
       revalidatePath('/')
-      return { ok: true, message: `El reporte ${report.folio} fue rechazado y se notificó al estudiante.` }
+      return { ok: true, message: `La publicación ${report.folio} se mantiene en el catálogo.` }
     }
 
-    await pool.query(`UPDATE "reports" SET "status" = 'published', "adminComment" = $2 WHERE "id" = $1`, [reportId, note])
-    if (report.type === 'found') {
-      const kind = guessKind(report.name)
-      const colors = ['sage', 'blue', 'gold', 'rose', 'violet', 'mint']
-      await pool.query(
-        `INSERT INTO "items" ("folio", "name", "category", "location", "description", "kind", "color", "image", "status", "reportId", "foundAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'available', $9, now()) ON CONFLICT ("folio") DO NOTHING`,
-        [report.folio, report.name, report.category, report.location, report.description, kind, colors[report.id % colors.length], report.image || imageForKind[kind], report.id],
-      )
+    await pool.query(`UPDATE "reports" SET "status" = 'rejected', "adminComment" = $2 WHERE "id" = $1`, [reportId, note])
+    if (report.itemId) {
+      await pool.query(`UPDATE "items" SET "status" = 'archived', "adminNote" = $2, "reviewedAt" = now(), "updatedAt" = now() WHERE "id" = $1`, [report.itemId, note])
+      const open = await pool.query(`UPDATE "claims" SET "status" = 'rejected', "adminComment" = $2, "updatedAt" = now() WHERE "itemId" = $1 AND "status" IN ('review', 'approved') RETURNING "userId", "folio"`, [report.itemId, `Publicación dada de baja: ${note}`])
+      for (const claim of open.rows) await notify(claim.userId, 'Solicitud cerrada', `Tu solicitud ${claim.folio} se cerró porque la publicación de "${report.name}" fue dada de baja.`)
+      await pool.query(`UPDATE "conversations" SET "status" = 'closed' WHERE "itemId" = $1`, [report.itemId])
     }
-    await notify(
-      report.userId,
-      'Reporte publicado',
-      report.type === 'found'
-        ? `Tu reporte ${report.folio} fue aprobado y ya aparece en el catálogo. ¡Gracias por ayudar!`
-        : `Tu reporte ${report.folio} fue aprobado. Te avisaremos si alguien entrega un objeto similar.`,
-    )
+    await notify(report.userId, 'Publicación dada de baja', `Tu reporte ${report.folio} (${report.name}) se retiró del catálogo. Motivo: ${note}`)
     revalidatePath('/')
-    return { ok: true, message: `El reporte ${report.folio} se aprobó${report.type === 'found' ? ' y ya está en el catálogo' : ''}.` }
+    return { ok: true, message: `La publicación ${report.folio} se dio de baja y se avisó al estudiante.` }
   } catch (error) {
     return failure(error)
   }
@@ -303,8 +300,14 @@ export async function updateReport(reportId: number, input: EditableFields & { d
       [reportId, fields.name, fields.category, fields.location, fields.description, input.date, fields.removeImage],
     )
     if (!result.rowCount) return { ok: false, error: 'El reporte ya no existe.' }
+    // La publicación del catálogo también se corrige
+    await pool.query(
+      `UPDATE "items" SET "name" = $2, "category" = $3, "location" = $4, "description" = $5,
+       "image" = CASE WHEN $6 THEN NULL ELSE "image" END, "updatedAt" = now() WHERE "reportId" = $1`,
+      [reportId, fields.name, fields.category, fields.location, fields.description, fields.removeImage],
+    )
     revalidatePath('/')
-    return { ok: true, message: 'El reporte se actualizó. Ya puedes aprobarlo o rechazarlo.' }
+    return { ok: true, message: 'La publicación se corrigió. Ahora decide si se mantiene o se da de baja.' }
   } catch (error) {
     return failure(error)
   }
@@ -334,10 +337,11 @@ export async function archiveItem(itemId: number, reason: string): Promise<Actio
     await requireAdmin()
     const note = reason?.trim()
     if (!note) return { ok: false, error: 'Escribe el motivo para retirar la publicación.' }
-    const { rows } = await pool.query('SELECT "id", "name", "status" FROM "items" WHERE "id" = $1', [itemId])
+    const { rows } = await pool.query('SELECT "id", "name", "status", "itemType" FROM "items" WHERE "id" = $1', [itemId])
     const item = rows[0]
     if (!item) return { ok: false, error: 'El objeto ya no existe.' }
-    await pool.query(`UPDATE "items" SET "status" = 'archived', "adminNote" = $2, "updatedAt" = now() WHERE "id" = $1`, [itemId, note])
+    if (item.itemType === 'lost') return { ok: false, error: 'Este objeto está reportado como perdido. Si lo encontraste, avísale al dueño.' }
+    await pool.query(`UPDATE "items" SET "status" = 'archived', "adminNote" = $2, "reviewedAt" = now(), "updatedAt" = now() WHERE "id" = $1`, [itemId, note])
     // Si alguien lo estaba reclamando, se cierra su solicitud y se le avisa
     const open = await pool.query(`UPDATE "claims" SET "status" = 'rejected', "adminComment" = $2, "updatedAt" = now() WHERE "itemId" = $1 AND "status" IN ('review', 'approved') RETURNING "userId", "folio"`, [itemId, `Publicación retirada: ${note}`])
     for (const claim of open.rows) await notify(claim.userId, 'Solicitud cerrada', `Tu solicitud ${claim.folio} se cerró porque la publicación de "${item.name}" fue retirada.`)
@@ -575,7 +579,7 @@ export async function markHandedOver(conversationId: number): Promise<ActionResu
   try {
     const user = await requireUser()
     const { rows } = await pool.query(
-      `SELECT c."id", c."status", m."role" FROM "conversations" c JOIN "conversation_members" m ON m."conversationId" = c."id" AND m."userId" = $2 WHERE c."id" = $1 AND c."kind" = 'delivery'`,
+      `SELECT c."id", c."status", m."role" FROM "conversations" c JOIN "conversation_members" m ON m."conversationId" = c."id" AND m."userId" = $2 WHERE c."id" = $1 AND c."kind" IN ('delivery', 'contact')`,
       [conversationId, user.id],
     )
     if (!rows[0] || rows[0].role !== 'finder') return { ok: false, error: 'Solo quien encontró el objeto puede avisar que lo entregó.' }
@@ -635,5 +639,66 @@ export async function getMyIdDocument(): Promise<{ ok: true; image: string; stat
     return { ok: true, image: rows[0].image, status: rows[0].status, note: rows[0].adminNote, uploadedAt }
   } catch (error) {
     return failure(error) as { ok: false; error: string }
+  }
+}
+
+// ---------- Objetos perdidos: "Lo encontré" ----------
+
+// Quien encontró un objeto reportado como perdido abre un chat con su dueño
+export async function contactLostOwner(itemId: number): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
+  try {
+    const user = await requireUser()
+    const { rows } = await pool.query(
+      `SELECT i."id", i."name", i."status", i."itemType", r."userId" AS "ownerId" FROM "items" i LEFT JOIN "reports" r ON r."id" = i."reportId" WHERE i."id" = $1`,
+      [itemId],
+    )
+    const item = rows[0]
+    if (!item || item.itemType !== 'lost') return { ok: false, error: 'Este objeto no está reportado como perdido.' }
+    if (item.status !== 'available') return { ok: false, error: 'Este objeto ya no está disponible.' }
+    if (!item.ownerId) return { ok: false, error: 'No se encontró a quien reportó el objeto. Escribe a la administración.' }
+    if (item.ownerId === user.id) return { ok: false, error: 'Este es tu propio reporte.' }
+
+    const existing = await pool.query(
+      `SELECT c."id" FROM "conversations" c JOIN "conversation_members" m ON m."conversationId" = c."id" AND m."userId" = $2
+       WHERE c."kind" = 'contact' AND c."itemId" = $1 LIMIT 1`,
+      [itemId, user.id],
+    )
+    if (existing.rows[0]) return { ok: true, id: existing.rows[0].id }
+
+    const created = await pool.query(`INSERT INTO "conversations" ("kind", "title", "itemId") VALUES ('contact', $1, $2) RETURNING "id"`, [`Se busca: ${item.name}`, itemId])
+    const id = created.rows[0].id
+    await pool.query(`INSERT INTO "conversation_members" ("conversationId", "userId", "role", "lastReadAt") VALUES ($1, $2, 'owner', now() - interval '1 second'), ($1, $3, 'finder', now())`, [id, item.ownerId, user.id])
+    await systemMessage(id, `${user.name} cree haber encontrado "${item.name}". Platiquen aquí para confirmarlo (pregunten por detalles que solo el dueño conoce) y acuerden la entrega en un lugar público del campus. La administración puede ver esta conversación.`)
+    await notify(item.ownerId, 'Alguien encontró tu objeto', `Una persona cree haber encontrado "${item.name}". Revisa tus mensajes.`)
+    revalidatePath('/')
+    return { ok: true, id }
+  } catch (error) {
+    return failure(error) as { ok: false; error: string }
+  }
+}
+
+// El dueño de un objeto perdido confirma que ya lo recuperó
+export async function confirmRecovered(conversationId: number): Promise<ActionResult> {
+  try {
+    const user = await requireUser()
+    const { rows } = await pool.query(
+      `SELECT c."id", c."status", c."itemId", m."role", i."name" AS "item", i."status" AS "itemStatus" FROM "conversations" c
+       JOIN "conversation_members" m ON m."conversationId" = c."id" AND m."userId" = $2 JOIN "items" i ON i."id" = c."itemId"
+       WHERE c."id" = $1 AND c."kind" = 'contact'`,
+      [conversationId, user.id],
+    )
+    const info = rows[0]
+    if (!info || info.role !== 'owner') return { ok: false, error: 'Solo el dueño puede confirmar que recuperó su objeto.' }
+    if (info.itemStatus === 'returned') return { ok: false, error: 'Este objeto ya está registrado como recuperado.' }
+    await pool.query(`UPDATE "items" SET "status" = 'returned', "updatedAt" = now() WHERE "id" = $1`, [info.itemId])
+    await pool.query(`UPDATE "conversations" SET "status" = 'closed' WHERE "itemId" = $1 AND "kind" = 'contact' AND "id" <> $2`, [info.itemId, conversationId])
+    await pool.query(`UPDATE "conversations" SET "status" = 'closed' WHERE "id" = $1`, [conversationId])
+    await systemMessage(conversationId, `${user.name} confirmó que recuperó "${info.item}". ¡Caso cerrado, gracias por ayudar!`)
+    const finders = await pool.query(`SELECT "userId" FROM "conversation_members" WHERE "conversationId" = $1 AND "role" = 'finder'`, [conversationId])
+    for (const finder of finders.rows) await notify(finder.userId, 'Objeto recuperado', `El dueño confirmó que recuperó "${info.item}". ¡Gracias por ayudar!`)
+    revalidatePath('/')
+    return { ok: true, message: '¡Qué bueno que lo recuperaste! El caso quedó cerrado.' }
+  } catch (error) {
+    return failure(error)
   }
 }

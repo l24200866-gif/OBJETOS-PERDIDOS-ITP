@@ -8,10 +8,19 @@ import { acceptTerms, uploadIdDocument } from '@/app/actions'
 import { TermsContent, TERMS_PDF_URL } from '@/components/terms-content'
 import { authClient } from '@/lib/auth-client'
 import { compressImage } from '@/lib/image'
+import { CameraDialog } from '@/components/photo-picker'
 
 export function IdUploadView({ userName, accountType, rejectedNote }: { userName: string; accountType: 'student' | 'staff'; rejectedNote: string | null }) {
   const isStaff = accountType === 'staff'
   const [fileName, setFileName] = useState('')
+  const [cameraOpen, setCameraOpen] = useState(false)
+
+  function takePhoto() {
+    setError('')
+    const mobile = window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+    if (mobile || !navigator.mediaDevices?.getUserMedia) document.getElementById('id-camera')?.click()
+    else setCameraOpen(true)
+  }
   const router = useRouter()
   const [preview, setPreview] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -99,7 +108,9 @@ export function IdUploadView({ userName, accountType, rejectedNote }: { userName
             : <span><Camera size={26} /><strong>{processing ? 'Procesando archivo…' : isStaff ? 'Elige una foto o PDF de tu documento' : 'Toma o elige una foto de tu credencial'}</strong><small>{isStaff ? 'JPG, PNG o PDF · Que se lean tu nombre y tu puesto' : 'JPG, PNG o PDF · Que se lean tu nombre, foto y No. de control'}</small></span>}
           <input id="id-photo" type="file" accept="image/*,application/pdf" onChange={handleFile} />
         </label>
-        {preview && <button type="button" className="text-link id-change" onClick={() => document.getElementById('id-photo')?.click()}>Elegir otra foto</button>}
+        <input id="id-camera" className="sr-only" type="file" accept="image/*" capture="environment" onChange={handleFile} aria-label="Tomar foto con la cámara" />
+        <div className="photo-buttons"><Button type="button" variant="outline" onClick={takePhoto}><Camera data-icon="inline-start" /> Tomar foto</Button><Button type="button" variant="outline" onClick={() => document.getElementById('id-photo')?.click()}>{preview ? 'Elegir otro archivo' : 'Subir archivo o PDF'}</Button></div>
+        <CameraDialog open={cameraOpen} onClose={() => setCameraOpen(false)} onCapture={(dataUrl) => { setPreview(dataUrl); setFileName('Foto tomada con la cámara') }} />
 
         {error && <p className="form-error" role="alert">{error}</p>}
 

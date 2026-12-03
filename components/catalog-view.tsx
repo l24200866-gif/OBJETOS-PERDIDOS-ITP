@@ -6,24 +6,26 @@ import { Button } from '@/components/ui/button'
 import { ObjectVisual } from '@/components/object-visual'
 import type { FoundItem } from '@/lib/lost-found-data'
 import type { CatalogItem } from '@/lib/app-types'
-import { createClaim } from '@/app/actions'
+import { contactLostOwner, createClaim } from '@/app/actions'
 
 type CatalogViewProps = { items: CatalogItem[]; categories: string[]; initialSearch?: string; onSelectItem: (id: string) => void }
 
 export function CatalogView({ items, categories: categoryNames, initialSearch = '', onSelectItem }: CatalogViewProps) {
   const [search, setSearch] = useState(initialSearch)
   const [category, setCategory] = useState('Todas las categorías')
+  const [kind, setKind] = useState<'all' | 'found' | 'lost'>('all')
   const categories = ['Todas las categorías', ...Array.from(new Set([...categoryNames, ...items.map((item) => item.category)]))]
   const visibleItems = useMemo(() => items.filter((item) => {
     const matchesSearch = `${item.name} ${item.location} ${item.description}`.toLowerCase().includes(search.toLowerCase())
-    return matchesSearch && (category === 'Todas las categorías' || item.category === category)
-  }), [items, category, search])
+    return matchesSearch && (category === 'Todas las categorías' || item.category === category) && (kind === 'all' || item.itemType === kind)
+  }), [items, category, search, kind])
+  const lostCount = items.filter((item) => item.itemType === 'lost').length
 
   return (
     <div className="page-content">
       <div className="page-title-row">
-        <div><p className="eyebrow">CATÁLOGO DEL CAMPUS</p><h1>Objetos encontrados</h1><p className="page-intro">Quizá algo que buscas ya está esperando por ti.</p></div>
-        <span className="catalog-count"><span className="count-dot" /> {items.length} {items.length === 1 ? 'objeto disponible' : 'objetos disponibles'}</span>
+        <div><p className="eyebrow">CATÁLOGO DEL CAMPUS</p><h1>Objetos perdidos y encontrados</h1><p className="page-intro">Quizá algo que buscas ya está esperando por ti, o puedes ayudar a alguien que perdió algo.</p></div>
+        <span className="catalog-count"><span className="count-dot" /> {items.length} {items.length === 1 ? 'publicación' : 'publicaciones'}</span>
       </div>
       <section className="catalog-toolbar" aria-label="Filtros del catálogo">
         <label className="search-field">
@@ -38,7 +40,12 @@ export function CatalogView({ items, categories: categoryNames, initialSearch = 
           </select>
         </label>
       </section>
-      <div className="results-line"><span>{visibleItems.length} {visibleItems.length === 1 ? 'resultado' : 'resultados'}</span><span className="verified-note"><ShieldCheck size={15} /> Todos los reportes son revisados</span></div>
+      <div className="catalog-kind-tabs" role="tablist" aria-label="Tipo de publicación">
+        <button role="tab" aria-selected={kind === 'all'} className={kind === 'all' ? 'active' : ''} onClick={() => setKind('all')}>Todos <span>{items.length}</span></button>
+        <button role="tab" aria-selected={kind === 'found'} className={kind === 'found' ? 'active' : ''} onClick={() => setKind('found')}>Encontrados <span>{items.length - lostCount}</span></button>
+        <button role="tab" aria-selected={kind === 'lost'} className={kind === 'lost' ? 'active' : ''} onClick={() => setKind('lost')}>Se busca <span>{lostCount}</span></button>
+      </div>
+      <div className="results-line"><span>{visibleItems.length} {visibleItems.length === 1 ? 'resultado' : 'resultados'}</span><span className="verified-note"><ShieldCheck size={15} /> La administración revisa todas las publicaciones</span></div>
       {visibleItems.length > 0 ? (
         <div className="catalog-grid">
           {visibleItems.map((item) => <CatalogCard key={item.id} item={item} onClick={() => onSelectItem(item.id)} />)}
@@ -51,34 +58,63 @@ export function CatalogView({ items, categories: categoryNames, initialSearch = 
   )
 }
 
-function CatalogCard({ item, onClick }: { item: FoundItem; onClick: () => void }) {
+function CatalogCard({ item, onClick }: { item: CatalogItem; onClick: () => void }) {
+  const lost = item.itemType === 'lost'
   return (
     <button className="catalog-card" onClick={onClick}>
       <ObjectVisual item={item} />
       <span className="catalog-card-content">
-        <span className="catalog-card-top"><span className="category-label">{item.category}</span><span className="available-pill"><span /> Disponible</span></span>
+        <span className="catalog-card-top"><span className="category-label">{item.category}</span>{lost ? <span className="lost-pill"><span /> Se busca</span> : <span className="available-pill"><span /> Encontrado</span>}</span>
         <strong>{item.name}</strong>
         <span className="catalog-card-location"><MapPin size={14} /> {item.location}</span>
-        <span className="catalog-card-bottom"><span>Encontrado {item.date}</span><ArrowUpRight size={16} /></span>
+        <span className="catalog-card-bottom"><span>{lost ? 'Perdido' : 'Encontrado'} · {item.date}</span><ArrowUpRight size={16} /></span>
       </span>
     </button>
   )
 }
 
-export function ObjectDetailView({ item, onBack, onRequest }: { item: FoundItem; onBack: () => void; onRequest: () => void }) {
+export function ObjectDetailView({ item, onBack, onRequest, onOpenChat }: { item: CatalogItem; onBack: () => void; onRequest: () => void; onOpenChat: (conversationId: number) => void }) {
+  const lost = item.itemType === 'lost'
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+
+  async function handleFoundIt() {
+    setSending(true)
+    setError('')
+    try {
+      const result = await contactLostOwner(item.itemId)
+      if (!result.ok) { setError(result.error); return }
+      onOpenChat(result.id)
+    } catch {
+      setError('No se pudo abrir la conversación. Inténtalo de nuevo.')
+    } finally {
+      setSending(false)
+    }
+  }
+
   return (
     <div className="page-content detail-page">
       <button className="back-link" onClick={onBack}><ArrowLeft size={16} /> Volver al catálogo</button>
       <div className="detail-layout">
-        <div className="detail-art"><ObjectVisual item={item} /><span className="art-note"><CheckCircle2 size={15} /> Reporte validado por el equipo ITP</span></div>
+        <div className="detail-art"><ObjectVisual item={item} /><span className="art-note"><CheckCircle2 size={15} /> Publicación supervisada por la administración del ITP</span></div>
         <section className="detail-info">
-          <div className="detail-status"><span className="available-pill"><span /> Disponible</span><span className="category-label">{item.category}</span></div>
-          <p className="eyebrow">{item.reference} · ENCONTRADO {item.date.toUpperCase()}</p>
+          <div className="detail-status">{lost ? <span className="lost-pill"><span /> Se busca</span> : <span className="available-pill"><span /> Encontrado</span>}<span className="category-label">{item.category}</span></div>
+          <p className="eyebrow">{item.reference} · {lost ? 'PERDIDO' : 'ENCONTRADO'} {item.date.toUpperCase()}</p>
           <h1>{item.name}</h1>
           <p className="detail-description">{item.description}</p>
-          <div className="detail-location"><span className="location-icon"><MapPin size={18} /></span><span><small>Última ubicación</small><strong>{item.location}</strong></span></div>
-          <div className="detail-safe-note"><ShieldCheck size={18} /><span>¿Crees que es tuyo? Para reclamarlo, cuéntanos detalles que no se muestran en esta publicación.</span></div>
-          <Button className="primary-action detail-cta" onClick={onRequest}>Solicitar recuperación <ArrowRight data-icon="inline-end" /></Button>
+          <div className="detail-location"><span className="location-icon"><MapPin size={18} /></span><span><small>{lost ? 'Donde se perdió' : 'Última ubicación'}</small><strong>{item.location}</strong></span></div>
+          {item.isMine
+            ? <div className="detail-safe-note"><ShieldCheck size={18} /><span>Este es tu reporte. {lost ? 'Si alguien lo encuentra, te avisaremos en Mensajes.' : 'Cuando su dueño lo reclame, te avisaremos para coordinar la entrega.'}</span></div>
+            : lost
+              ? <>
+                  <div className="detail-safe-note"><ShieldCheck size={18} /><span>¿Lo encontraste? Avísale a su dueño: se abrirá un chat para confirmar que es suyo y acordar la entrega en un lugar público del campus.</span></div>
+                  {error && <p className="form-error" role="alert">{error}</p>}
+                  <Button className="primary-action detail-cta" disabled={sending} onClick={() => void handleFoundIt()}>{sending ? 'Abriendo chat…' : 'Lo encontré, avisar al dueño'} <ArrowRight data-icon="inline-end" /></Button>
+                </>
+              : <>
+                  <div className="detail-safe-note"><ShieldCheck size={18} /><span>¿Crees que es tuyo? Para reclamarlo, cuéntanos detalles que no se muestran en esta publicación.</span></div>
+                  <Button className="primary-action detail-cta" onClick={onRequest}>Solicitar recuperación <ArrowRight data-icon="inline-end" /></Button>
+                </>}
           <button className="text-link report-link" onClick={onBack}>Volver a los objetos <ChevronRight size={15} /></button>
         </section>
       </div>

@@ -12,7 +12,7 @@ export type AppUser = {
   termsAccepted: boolean
 }
 
-export type CatalogItem = FoundItem & { itemId: number; status: string }
+export type CatalogItem = FoundItem & { itemId: number; status: string; itemType: 'found' | 'lost'; isMine: boolean }
 
 export type StudentRecord = {
   reference: string
@@ -91,6 +91,8 @@ export type PublishedItem = {
   status: string
   foundAt: string
   reportedBy: string | null
+  itemType: 'found' | 'lost'
+  reviewed: boolean
 }
 
 export type AdminUserRow = {
@@ -133,7 +135,7 @@ export type AppData = {
 export const reportStatusLabels: Record<string, string> = {
   review: 'En revisión',
   published: 'Publicado',
-  rejected: 'Rechazado',
+  rejected: 'Dado de baja',
 }
 
 export const claimStatusLabels: Record<string, string> = {

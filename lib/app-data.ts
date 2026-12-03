@@ -60,6 +60,8 @@ function mapItem(row: Record<string, any>): CatalogItem {
     description: row.description,
     reference: row.folio,
     status: row.status,
+    itemType: row.itemType === 'lost' ? 'lost' : 'found',
+    isMine: Boolean(row.isMine),
   }
 }
 
@@ -70,7 +72,7 @@ function isoDate(value: Date | string) {
 async function loadAdminData(): Promise<AdminData> {
   const [metrics, weeklyRows, reports, claims, archivedItems, archivedReports, archivedClaims, published, users] = await Promise.all([
     pool.query(`SELECT
-      (SELECT count(*)::int FROM "reports" WHERE "status" = 'review') AS "pendingReports",
+      (SELECT count(*)::int FROM "items" WHERE "reviewedAt" IS NULL AND "status" IN ('available', 'in_claim')) AS "pendingReports",
       (SELECT count(*)::int FROM "claims" WHERE "status" IN ('review', 'approved')) AS "openClaims",
       (SELECT count(*)::int FROM "items" WHERE "status" = 'available') AS "availableItems",
       (SELECT count(*)::int FROM "items" WHERE "status" = 'returned' AND date_trunc('month', "updatedAt") = date_trunc('month', now())) AS "returnedThisMonth",
@@ -78,8 +80,10 @@ async function loadAdminData(): Promise<AdminData> {
       (SELECT count(*)::int FROM "id_documents" d JOIN "user" u ON u."id" = d."userId" WHERE d."status" = 'uploaded' AND u."status" = 'active') AS "pendingIds"`),
     pool.query(`SELECT "createdAt" FROM "reports" WHERE "createdAt" > now() - interval '7 days'
       UNION ALL SELECT "createdAt" FROM "claims" WHERE "createdAt" > now() - interval '7 days'`),
+    // Publicaciones nuevas que la administración todavía no revisa
     pool.query(`SELECT r.*, u."name" AS "student", u."username" FROM "reports" r JOIN "user" u ON u."id" = r."userId"
-      WHERE r."status" = 'review' ORDER BY r."createdAt" ASC`),
+      JOIN "items" i ON i."reportId" = r."id"
+      WHERE i."reviewedAt" IS NULL AND i."status" IN ('available', 'in_claim') ORDER BY r."createdAt" ASC`),
     pool.query(`SELECT c.*, i."name" AS "item", i."folio" AS "itemFolio", u."name" AS "student", u."username" FROM "claims" c
       JOIN "items" i ON i."id" = c."itemId" JOIN "user" u ON u."id" = c."userId"
       WHERE c."status" IN ('review', 'approved') ORDER BY c."createdAt" ASC`),
@@ -97,7 +101,7 @@ async function loadAdminData(): Promise<AdminData> {
     pool.query(`SELECT c.*, i."name" AS "item", i."category", i."location", i."description", i."image", i."foundAt", u."name" AS "claimant", u."username"
       FROM "claims" c JOIN "items" i ON i."id" = c."itemId" JOIN "user" u ON u."id" = c."userId"
       WHERE c."status" = 'rejected' ORDER BY c."updatedAt" DESC LIMIT 100`),
-    pool.query(`SELECT i.*, ru."name" AS "reportedBy" FROM "items" i
+    pool.query(`SELECT i.*, ru."name" AS "reportedBy", r."id" AS "reportId" FROM "items" i
       LEFT JOIN "reports" r ON r."id" = i."reportId" LEFT JOIN "user" ru ON ru."id" = r."userId"
       WHERE i."status" IN ('available', 'in_claim') ORDER BY i."foundAt" DESC`),
     pool.query(`SELECT u."id", u."username", u."name", u."email", u."program", u."role", u."status", u."accountType", u."createdAt",
@@ -225,6 +229,8 @@ async function loadAdminData(): Promise<AdminData> {
       status: row.status,
       foundAt: longDate(row.foundAt),
       reportedBy: row.reportedBy,
+      itemType: row.itemType === 'lost' ? 'lost' : 'found',
+      reviewed: Boolean(row.reviewedAt),
     })),
     users: users.rows.map((row) => ({
       id: row.id,
@@ -248,7 +254,8 @@ export async function loadAppData(user: AppUser): Promise<AppData> {
   await ensureDatabase()
 
   const [items, categories, returned, reports, claims, notifications, conversations] = await Promise.all([
-    pool.query(`SELECT * FROM "items" WHERE "status" = 'available' ORDER BY "foundAt" DESC`),
+    pool.query(`SELECT i.*, (r."userId" = $1) AS "isMine" FROM "items" i LEFT JOIN "reports" r ON r."id" = i."reportId"
+      WHERE i."status" = 'available' ORDER BY i."foundAt" DESC`, [user.id]),
     pool.query(`SELECT "id", "name" FROM "categories" ORDER BY "name"`),
     pool.query(`SELECT count(*)::int AS total FROM "items" WHERE "status" = 'returned'`),
     pool.query(`SELECT * FROM "reports" WHERE "userId" = $1 ORDER BY "createdAt" DESC`, [user.id]),

@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Archive, ArrowDownRight, ArrowRight, ArrowUpRight, Check, CheckCircle2, Clock3, FileSearch, IdCard, MoreHorizontal, PackageCheck, Pencil, Trash2, UserCheck, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { addCategory, approveAccount, archiveItem, deleteAccount, deleteCategory, getIdDocumentImage, reviewClaim, reviewIdDocument, reviewReport, setUserRole, updateItem, updateReport } from '@/app/actions'
+import { addCategory, approveAccount, archiveItem, deleteAccount, deleteCategory, getIdDocumentImage, reviewClaim, reviewIdDocument, reviewPublication, setUserRole, updateItem, updateReport } from '@/app/actions'
 import { claimStatusLabels, type AdminClaim, type AdminData, type AdminReport, type ArchivedCase, type PublishedItem } from '@/lib/app-types'
 import { campusLocations, MAX_SEMESTERS } from '@/lib/campus'
 import { ObjectVisual } from '@/components/object-visual'
@@ -68,15 +68,15 @@ export function AdminView({ data, categories, section, onSectionChange }: AdminV
         {data.metrics.pendingIds > 0 && <div className="admin-alert admin-alert--blue"><IdCard size={18} /><span><strong>{data.metrics.pendingIds} {data.metrics.pendingIds === 1 ? 'credencial nueva' : 'credenciales nuevas'} por revisar.</strong> Estos estudiantes ya usan la plataforma; verifica que la credencial sea real.</span><button className="text-link" onClick={() => onSectionChange('usuarios')}>Revisar <ArrowRight size={15} /></button></div>}
         {data.metrics.pendingAccounts > 0 && <div className="admin-alert"><UserCheck size={18} /><span><strong>{data.metrics.pendingAccounts} {data.metrics.pendingAccounts === 1 ? 'cuenta espera' : 'cuentas esperan'} tu aprobación.</strong> Personal o docentes por validar, o estudiantes con más de {MAX_SEMESTERS} semestres.</span><button className="text-link" onClick={() => onSectionChange('usuarios')}>Revisar <ArrowRight size={15} /></button></div>}
         <div className="admin-metrics">
-          <MetricCard label="Reportes por validar" value={data.metrics.pendingReports} trend={data.metrics.pendingReports ? 'Requieren tu atención' : 'Todo revisado'} icon={<FileSearch />} tone="gold" />
+          <MetricCard label="Publicaciones por revisar" value={data.metrics.pendingReports} trend={data.metrics.pendingReports ? 'Ya están en el catálogo' : 'Todo revisado'} icon={<FileSearch />} tone="gold" />
           <MetricCard label="Solicitudes abiertas" value={data.metrics.openClaims} trend="En revisión o por entregar" icon={<Clock3 />} tone="blue" />
           <MetricCard label="Objetos disponibles" value={data.metrics.availableItems} trend="En el catálogo" icon={<CheckCircle2 />} tone="green" />
           <MetricCard label="Entregados este mes" value={data.metrics.returnedThisMonth} trend="Objetos devueltos" icon={<ArrowDownRight />} tone="violet" />
         </div>
         <div className="admin-content-grid">
-          <section className="admin-table-card"><div className="admin-card-heading"><div><p className="eyebrow">BANDEJA DE ENTRADA</p><h2>Pendientes más antiguos</h2></div><button className="text-link" onClick={() => onSectionChange('validar')}>Ver todos <ArrowRight size={15} /></button></div>
+          <section className="admin-table-card"><div className="admin-card-heading"><div><p className="eyebrow">BANDEJA DE ENTRADA</p><h2>Publicaciones sin revisar</h2></div><button className="text-link" onClick={() => onSectionChange('validar')}>Ver todos <ArrowRight size={15} /></button></div>
             <div className="pending-list">
-              {data.reports.length === 0 && <p className="queue-empty">No hay reportes pendientes. Cuando un estudiante envíe uno, aparecerá aquí.</p>}
+              {data.reports.length === 0 && <p className="queue-empty">No hay publicaciones por revisar. Cuando alguien reporte un objeto, aparecerá aquí.</p>}
               {data.reports.slice(0, 4).map((report) => <div className="pending-row" key={report.id}><span className="pending-initial">{report.name.slice(0, 1).toUpperCase()}</span><span className="pending-details"><strong>{report.name}</strong><small>{report.folio} · {report.student}</small></span><span className="pending-date">{report.createdAt.split(',')[0]}</span><button className="record-action" aria-label={`Revisar ${report.folio}`} onClick={() => onSectionChange('validar')}><ArrowUpRight size={16} /></button></div>)}
             </div>
             <div className="admin-card-foot">Una revisión rápida mantiene el catálogo confiable.</div>
@@ -110,17 +110,17 @@ function ValidationSection({ reports, categories }: { reports: AdminReport[]; ca
     if (!reports.some((report) => report.id === selectedId)) setSelectedId(reports[0]?.id ?? null)
   }, [reports, selectedId])
 
-  if (!selected) return <div className="page-content admin-page"><div className="page-title-row"><div><p className="eyebrow">REVISIÓN DE CONTENIDO</p><h1>Validar reportes</h1><p className="page-intro">Verifica la información antes de publicar en el catálogo.</p></div><span className="catalog-count">Todo revisado</span></div><div className="empty-state"><div className="empty-state-icon"><CheckCircle2 /></div><h2>La bandeja está al día</h2><p>Ya revisaste todos los reportes pendientes. Cuando llegue uno nuevo, aparecerá aquí.</p><FeedbackLine feedback={feedback} /></div></div>
+  if (!selected) return <div className="page-content admin-page"><div className="page-title-row"><div><p className="eyebrow">REVISIÓN DE CONTENIDO</p><h1>Revisar publicaciones</h1><p className="page-intro">Los reportes ya aparecen en el catálogo. Revísalos y decide si se mantienen o se dan de baja.</p></div><span className="catalog-count">Todo revisado</span></div><div className="empty-state"><div className="empty-state-icon"><CheckCircle2 /></div><h2>La bandeja está al día</h2><p>Ya revisaste todas las publicaciones nuevas. Cuando alguien reporte un objeto, aparecerá aquí.</p><FeedbackLine feedback={feedback} /></div></div>
 
   const typeLabel = selected.type === 'found' ? 'Encontrado' : 'Perdido'
   const initials = selected.student.split(' ').map((word) => word[0]).slice(0, 2).join('')
 
   return (
     <div className="page-content admin-page">
-      <div className="page-title-row"><div><p className="eyebrow">REVISIÓN DE CONTENIDO</p><h1>Validar reportes</h1><p className="page-intro">Verifica la información antes de publicar en el catálogo.</p></div><span className="catalog-count"><span className="count-dot" /> {reports.length} pendientes</span></div>
+      <div className="page-title-row"><div><p className="eyebrow">REVISIÓN DE CONTENIDO</p><h1>Revisar publicaciones</h1><p className="page-intro">Los reportes ya aparecen en el catálogo. Revísalos y decide si se mantienen o se dan de baja.</p></div><span className="catalog-count"><span className="count-dot" /> {reports.length} pendientes</span></div>
       <div className="validation-layout"><aside className="validation-queue"><div className="queue-header"><strong>Por revisar</strong><span>{reports.length}</span></div>{reports.map((report) => <button key={report.id} className={`queue-item ${selected.id === report.id ? 'is-active' : ''}`} onClick={() => { setSelectedId(report.id); setFeedback(null); setComment(''); setEditing(false) }}><span className="queue-item-dot" /><span><strong>{report.name}</strong><small>{report.folio} · {report.type === 'found' ? 'Encontrado' : 'Perdido'}</small><small>{report.student} · {report.createdAt}</small></span><ArrowUpRight size={15} /></button>)}</aside>
         <section className="review-card">
-          <div className="review-heading"><span className="review-avatar">{initials}</span><span><p className="eyebrow">{typeLabel.toUpperCase()} · {selected.folio}</p><h2>{selected.name}</h2><small>Enviado por {selected.student} · {selected.username}</small></span><span className="status-chip status-review"><span />En revisión</span></div>
+          <div className="review-heading"><span className="review-avatar">{initials}</span><span><p className="eyebrow">{typeLabel.toUpperCase()} · {selected.folio}</p><h2>{selected.name}</h2><small>Enviado por {selected.student} · {selected.username}</small></span><span className="status-chip status-published"><span />Publicado · sin revisar</span></div>
           {editing ? <ContentEditor
             key={selected.id}
             initial={{ name: selected.name, category: selected.category, location: selected.location, description: selected.description, date: selected.dateValue }}
@@ -134,11 +134,11 @@ function ValidationSection({ reports, categories }: { reports: AdminReport[]; ca
           <div className="review-description"><p className="eyebrow">DESCRIPCIÓN DEL OBJETO</p><p>{selected.description}</p>{selected.image && <img className="review-photo" src={selected.image} alt={`Foto de ${selected.name}`} />}</div>
           <button className="text-link edit-toggle" onClick={() => { setEditing(true); setFeedback(null) }}><Pencil size={14} /> Editar contenido del reporte</button>
           </>}
-          <label className="form-label" htmlFor="admin-comment">Comentario para el estudiante <small>Opcional al aprobar; obligatorio si rechazas.</small><textarea id="admin-comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Escribe una nota clara y respetuosa…" rows={3} /></label>
+          <label className="form-label" htmlFor="admin-comment">Comentario para el estudiante <small>Opcional si lo mantienes; obligatorio si lo das de baja.</small><textarea id="admin-comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Escribe una nota clara y respetuosa…" rows={3} /></label>
           <FeedbackLine feedback={feedback} />
           <div className="review-actions">
-            <Button disabled={pending || editing} onClick={() => run(() => reviewReport(selected.id, 'approve', comment), () => setComment(''))}><Check data-icon="inline-start" /> {pending ? 'Guardando…' : selected.type === 'found' ? 'Aprobar y publicar' : 'Aprobar reporte'}</Button>
-            <Button variant="destructive" disabled={pending || editing} onClick={() => run(() => reviewReport(selected.id, 'reject', comment), () => setComment(''))}><X data-icon="inline-start" /> Rechazar</Button>
+            <Button disabled={pending || editing} onClick={() => run(() => reviewPublication(selected.id, 'keep', comment), () => setComment(''))}><Check data-icon="inline-start" /> {pending ? 'Guardando…' : 'Mantener publicado'}</Button>
+            <Button variant="destructive" disabled={pending || editing} onClick={() => run(() => reviewPublication(selected.id, 'remove', comment), () => setComment(''))}><X data-icon="inline-start" /> Dar de baja</Button>
           </div>
         </section>
       </div>
@@ -286,7 +286,7 @@ function PublishedSection({ items, categories }: { items: PublishedItem[]; categ
           {visible.map((item) => <article key={item.id} className="published-row">
             <div className="published-summary">
               <ObjectVisual item={{ kind: item.kind as never, color: 'blue', name: item.name, image: item.image }} compact />
-              <span className="published-text"><strong>{item.name}</strong><small>{item.folio} · {item.category} · {item.location}</small><small>{item.reportedBy ? `Reportado por ${item.reportedBy}` : 'Registrado por la administración'} · {item.foundAt}{item.status === 'in_claim' ? ' · Con solicitud en proceso' : ''}</small></span>
+              <span className="published-text"><strong>{item.name} {item.itemType === 'lost' ? <span className="lost-pill"><span /> Se busca</span> : <span className="available-pill"><span /> Encontrado</span>}{!item.reviewed && <span className="status-chip status-review"><span />Sin revisar</span>}</strong><small>{item.folio} · {item.category} · {item.location}</small><small>{item.reportedBy ? `Reportado por ${item.reportedBy}` : 'Registrado por la administración'} · {item.foundAt}{item.status === 'in_claim' ? ' · Con solicitud en proceso' : ''}</small></span>
               <span className="published-actions">
                 <Button size="sm" variant="outline" onClick={() => { setOpenId(openId === item.id && mode === 'edit' ? null : item.id); setMode('edit'); setFeedback(null) }}><Pencil data-icon="inline-start" /> Editar</Button>
                 <Button size="sm" variant="destructive" onClick={() => { setOpenId(openId === item.id && mode === 'retire' ? null : item.id); setMode('retire'); setReason(''); setFeedback(null) }}><Archive data-icon="inline-start" /> Retirar</Button>

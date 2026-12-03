@@ -94,6 +94,8 @@ export const items = pgTable('items', {
   status: text('status').notNull().default('available'),
   reportId: integer('reportId').references(() => reports.id, { onDelete: 'set null' }),
   adminNote: text('adminNote'),
+  itemType: text('itemType').notNull().default('found'),
+  reviewedAt: timestamp('reviewedAt', { withTimezone: true }),
   foundAt: timestamp('foundAt', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('createdAt', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updatedAt', { withTimezone: true }).notNull().defaultNow(),

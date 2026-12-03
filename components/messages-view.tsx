@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, CheckCircle2, Handshake, Headset, MessageCircle, PackageCheck, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { confirmReceived, getConversation, markHandedOver, sendMessage, startSupportConversation } from '@/app/actions'
+import { confirmReceived, confirmRecovered, getConversation, markHandedOver, sendMessage, startSupportConversation } from '@/app/actions'
 import type { ChatDetail, ConversationSummary } from '@/lib/app-types'
 
 const REFRESH_MS = 4000
@@ -110,7 +110,7 @@ export function MessagesView({ conversations, isAdmin, initialId }: { conversati
           {visible.length === 0 && <p className="queue-empty">{conversations.length === 0 ? (isAdmin ? 'Todavía no hay conversaciones.' : 'Aún no tienes conversaciones. Cuando aprueben una solicitud tuya, aquí se abrirá el chat de entrega.') : 'No hay conversaciones abiertas.'}</p>}
           {visible.map((conversation) => (
             <button key={conversation.id} className={`conversation-item ${selectedId === conversation.id ? 'is-active' : ''}`} onClick={() => setSelectedId(conversation.id)}>
-              <span className={`conversation-icon ${conversation.kind === 'delivery' ? 'is-delivery' : ''}`}>{conversation.kind === 'delivery' ? <Handshake size={17} /> : <Headset size={17} />}</span>
+              <span className={`conversation-icon ${conversation.kind !== 'support' ? 'is-delivery' : ''}`}>{conversation.kind !== 'support' ? <Handshake size={17} /> : <Headset size={17} />}</span>
               <span className="conversation-text"><strong>{conversation.title}</strong><small>{conversation.lastMessage || 'Sin mensajes'}</small></span>
               <span className="conversation-meta"><small>{conversation.lastAt}</small>{conversation.unread > 0 && <span className="unread-badge">{conversation.unread}</span>}{conversation.status === 'closed' && <small className="closed-tag">Cerrada</small>}</span>
             </button>
@@ -125,7 +125,8 @@ export function MessagesView({ conversations, isAdmin, initialId }: { conversati
               <button className="chat-back" onClick={() => setSelectedId(null)} aria-label="Volver a la lista"><ArrowLeft size={18} /></button>
               <span><strong>{chat.title}</strong><small>{chat.members.join(' · ')}{chat.itemFolio ? ` · ${chat.itemFolio}` : ''}</small></span>
               {chat.kind === 'delivery' && chat.status === 'open' && chat.myRole === 'owner' && chat.claimStatus === 'approved' && <Button size="sm" disabled={sending} onClick={() => void handleAction(confirmReceived)}><PackageCheck data-icon="inline-start" /> Ya lo recibí</Button>}
-              {chat.kind === 'delivery' && chat.status === 'open' && chat.myRole === 'finder' && <Button size="sm" variant="outline" disabled={sending} onClick={() => void handleAction(markHandedOver)}><Handshake data-icon="inline-start" /> Ya lo entregué</Button>}
+              {chat.kind === 'contact' && chat.status === 'open' && chat.myRole === 'owner' && <Button size="sm" disabled={sending} onClick={() => void handleAction(confirmRecovered)}><PackageCheck data-icon="inline-start" /> Ya lo recuperé</Button>}
+              {chat.kind !== 'support' && chat.status === 'open' && chat.myRole === 'finder' && <Button size="sm" variant="outline" disabled={sending} onClick={() => void handleAction(markHandedOver)}><Handshake data-icon="inline-start" /> Ya lo entregué</Button>}
             </header>
             <div className="chat-messages">
               {chat.messages.map((message) => message.system

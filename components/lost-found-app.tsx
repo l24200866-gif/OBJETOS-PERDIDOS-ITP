@@ -28,7 +28,7 @@ const studentNavigation = [
 ]
 const adminNavigation = [
   { id: 'panel', label: 'Panel de control', icon: Home },
-  { id: 'validar', label: 'Validar reportes', icon: FileSearch },
+  { id: 'validar', label: 'Revisar publicaciones', icon: FileSearch },
   { id: 'solicitudes', label: 'Solicitudes', icon: ClipboardList },
   { id: 'publicados', label: 'Objetos publicados', icon: PackageSearch },
   { id: 'mensajes', label: 'Mensajes', icon: MessageCircle },
@@ -58,6 +58,7 @@ export function LostFoundApp({ user, data }: { user: AppUser; data: AppData }) {
   const [profileOpen, setProfileOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [unreadAtOpen, setUnreadAtOpen] = useState(0)
+  const [openConversationId, setOpenConversationId] = useState<number | null>(null)
   const [newReference, setNewReference] = useState('')
   const [catalogSearchTerm, setCatalogSearchTerm] = useState('')
   const [confirmationKind, setConfirmationKind] = useState<'report' | 'request'>('report')
@@ -150,12 +151,12 @@ export function LostFoundApp({ user, data }: { user: AppUser; data: AppData }) {
     const selectItem = (id: string) => { setSelectedItemId(id); navigate('detalle') }
     if (activeView === 'inicio') return <DashboardView items={data.items} returnedCount={data.returnedCount} onNavigate={navigate} onSelectItem={selectItem} />
     if (activeView === 'buscar') return <CatalogView items={data.items} categories={data.categories.map((category) => category.name)} initialSearch={catalogSearchTerm} onSelectItem={selectItem} />
-    if (activeView === 'detalle') return selectedItem ? <ObjectDetailView item={selectedItem} onBack={() => navigate('buscar')} onRequest={() => navigate('solicitar')} /> : <CatalogView items={data.items} categories={data.categories.map((category) => category.name)} initialSearch={catalogSearchTerm} onSelectItem={selectItem} />
+    if (activeView === 'detalle') return selectedItem ? <ObjectDetailView item={selectedItem} onBack={() => navigate('buscar')} onRequest={() => navigate('solicitar')} onOpenChat={(id) => { setOpenConversationId(id); router.refresh(); navigate('mensajes') }} /> : <CatalogView items={data.items} categories={data.categories.map((category) => category.name)} initialSearch={catalogSearchTerm} onSelectItem={selectItem} />
     if (activeView === 'solicitar' && selectedItem) return <RecoveryRequestView item={selectedItem} onCancel={() => navigate('detalle')} onComplete={(reference) => finishFlow('request', reference)} />
     if (activeView === 'reportar') return <ReportForm categories={data.categories.map((category) => category.name)} onCancel={() => navigate(role === 'admin' ? 'admin' : 'inicio')} onComplete={(reference) => finishFlow('report', reference)} />
     if (activeView === 'mis-reportes') return <RecordsView records={data.records} />
     if (activeView === 'ayuda') return <HelpView user={user} onNavigate={navigate} onSignOut={() => void handleSignOut()} />
-    if (activeView === 'mensajes' || (activeView === 'admin' && adminSection === 'mensajes')) return <MessagesView conversations={data.conversations} isAdmin={role === 'admin'} />
+    if (activeView === 'mensajes' || (activeView === 'admin' && adminSection === 'mensajes')) return <MessagesView key={openConversationId ?? 'list'} conversations={data.conversations} isAdmin={role === 'admin'} initialId={openConversationId} />
     if (activeView === 'admin' && data.admin) return <AdminView data={data.admin} categories={data.categories} section={adminSection} onSectionChange={(section) => { setAdminSection(section); setActiveView(adminViews[section] || 'admin') }} />
     if (activeView === 'confirmacion') return <ConfirmationView kind={confirmationKind} reference={newReference} onNavigate={navigate} />
     return <DashboardView items={data.items} returnedCount={data.returnedCount} onNavigate={navigate} onSelectItem={selectItem} />

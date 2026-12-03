@@ -1,34 +1,21 @@
 'use client'
 
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, Camera, CheckCircle2, FileCheck2, MapPin, ShieldCheck, UploadCloud } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Camera, CheckCircle2, FileCheck2, MapPin, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { createReport } from '@/app/actions'
-import { compressImage } from '@/lib/image'
+import { PhotoPicker } from '@/components/photo-picker'
 import { campusLocations } from '@/lib/campus'
 
 
 export function ReportForm({ categories, onCancel, onComplete }: { categories: string[]; onCancel: () => void; onComplete: (reference: string) => void }) {
   const [type, setType] = useState<'lost' | 'found'>('lost')
-  const [photoName, setPhotoName] = useState('')
-  const [photoError, setPhotoError] = useState('')
   const [error, setError] = useState('')
   const [photoData, setPhotoData] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 
-  function handlePhoto(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 2 * 1024 * 1024) {
-      setPhotoError('Elige una imagen JPG o PNG de máximo 2 MB.')
-      setPhotoName('')
-      return
-    }
-    setPhotoName(file.name)
-    setPhotoError('')
-    compressImage(file).then(setPhotoData).catch(() => { setPhotoError('No se pudo procesar la imagen. Prueba con otra.'); setPhotoName(''); setPhotoData(null) })
-  }
+
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -83,9 +70,8 @@ export function ReportForm({ categories, onCancel, onComplete }: { categories: s
               <label className="form-label form-grid-full" htmlFor="description">Descripción detallada <span>*</span><textarea id="description" name="description" rows={4} placeholder="Marca, color, señas particulares… Evita descripciones generales." required /></label>
               <label className="form-label form-grid-full" htmlFor="location">Lugar {type === 'lost' ? 'donde lo perdiste' : 'donde lo encontraste'} <span>*</span><select id="location" name="location" defaultValue=""><option value="" disabled>Selecciona un espacio del campus</option>{campusLocations.map((place) => <option key={place}>{place}</option>)}</select></label>
             </div>
-            <label className="upload-area" htmlFor="photo-upload"><input id="photo-upload" type="file" accept="image/png,image/jpeg" onChange={handlePhoto} /><span className="upload-icon"><UploadCloud /></span><span><strong>{photoName || 'Agrega una fotografía (opcional)'}</strong><small>JPG o PNG · máximo 2 MB</small></span><span className="upload-trigger">Elegir archivo</span></label>
-            {photoError && <p className="form-error" role="alert">{photoError}</p>}
-            <div className="form-security-note"><ShieldCheck size={16} /><span>Tu reporte será revisado por el administrador antes de publicarse.</span></div>
+            <PhotoPicker photo={photoData} onChange={setPhotoData} />
+            <div className="form-security-note"><ShieldCheck size={16} /><span>Tu reporte se publicará de inmediato en el catálogo. La administración lo revisa y puede darlo de baja si no cumple los términos.</span></div>
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="form-actions"><Button type="submit" className="primary-action" disabled={sending}>{sending ? 'Enviando…' : 'Enviar reporte'} <ArrowRight data-icon="inline-end" /></Button><Button type="button" variant="outline" onClick={onCancel}>Cancelar</Button></div>
           </form>
@@ -99,7 +85,7 @@ export function ReportForm({ categories, onCancel, onComplete }: { categories: s
 export function ConfirmationView({ kind, reference, onNavigate }: { kind: 'report' | 'request'; reference: string; onNavigate: (view: string) => void }) {
   return (
     <div className="page-content confirmation-page">
-      <div className="confirmation-card"><div className="confirmation-icon"><CheckCircle2 /></div><p className="eyebrow">TODO EN ORDEN</p><h1>{kind === 'report' ? '¡Reporte recibido!' : '¡Solicitud enviada!'}</h1><p className="confirmation-copy">{kind === 'report' ? 'Gracias por ayudarnos a conectar con la comunidad. Revisaremos tu reporte antes de compartirlo.' : 'El equipo del ITP revisará los rasgos que compartiste y te avisará cuando haya novedades.'}</p><div className="reference-box"><span>Tu número de referencia</span><strong>{reference}</strong><span className="review-status"><span /> En revisión</span></div><div className="confirmation-actions"><Button className="primary-action" onClick={() => onNavigate('mis-reportes')}>Ver mis reportes <ArrowRight data-icon="inline-end" /></Button><Button variant="outline" onClick={() => onNavigate('inicio')}>Volver al inicio</Button></div><p className="confirmation-footnote"><ShieldCheck size={15} /> Conserva tu folio para consultar el estado.</p></div>
+      <div className="confirmation-card"><div className="confirmation-icon"><CheckCircle2 /></div><p className="eyebrow">TODO EN ORDEN</p><h1>{kind === 'report' ? '¡Reporte publicado!' : '¡Solicitud enviada!'}</h1><p className="confirmation-copy">{kind === 'report' ? 'Gracias por ayudar a la comunidad. Tu reporte ya aparece en el catálogo; la administración lo revisará.' : 'El equipo del ITP revisará los rasgos que compartiste y te avisará cuando haya novedades.'}</p><div className="reference-box"><span>Tu número de referencia</span><strong>{reference}</strong><span className="review-status"><span /> En revisión</span></div><div className="confirmation-actions"><Button className="primary-action" onClick={() => onNavigate('mis-reportes')}>Ver mis reportes <ArrowRight data-icon="inline-end" /></Button><Button variant="outline" onClick={() => onNavigate('inicio')}>Volver al inicio</Button></div><p className="confirmation-footnote"><ShieldCheck size={15} /> Conserva tu folio para consultar el estado.</p></div>
     </div>
   )
 }

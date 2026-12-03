@@ -99,7 +99,7 @@ export function DashboardView({ items, returnedCount, onNavigate, onSelectItem }
       </div>
       <div className="recent-items">
         {items.length === 0 && <p className="page-intro">Por ahora no hay objetos en el catálogo. Cuando el administrador publique uno, aparecerá aquí.</p>}
-        {items.slice(0, 4).map((item) => (
+        {items.filter((item) => item.itemType === 'found').slice(0, 4).map((item) => (
           <button className="recent-item" key={item.id} onClick={() => onSelectItem(item.id)}>
             <ObjectVisual item={item} compact />
             <span className="recent-item-info">
