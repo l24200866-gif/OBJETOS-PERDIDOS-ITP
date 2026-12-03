@@ -44,7 +44,9 @@ export function AccessView() {
 
     setIsSubmitting(true)
     try {
-      const result = isRegister
+      // Primero se crea la cuenta y después se inicia sesión.
+      // Así se puede revisar si la cuenta quedó pendiente de aprobación.
+      let result = isRegister
         ? await authClient.signUp.email({
             email: String(form.get('email') ?? '').trim().toLowerCase(),
             name: `${String(form.get('first-name') ?? '').trim()} ${String(form.get('last-name') ?? '').trim()}`.trim(),
@@ -53,11 +55,19 @@ export function AccessView() {
             program: String(form.get('program') ?? ''),
           })
         : await authClient.signIn.username({ username: enrollment, password })
+      if (isRegister && !result.error) result = await authClient.signIn.username({ username: enrollment, password })
 
       if (result.error) {
         const code = String(result.error.code ?? '')
         const detail = String(result.error.message ?? '')
-        if (!isRegister) setError('Número de control o contraseña incorrectos.')
+        if (/pendiente de aprobación/i.test(detail)) {
+          setError('')
+          setMessage(isRegister ? 'Tu cuenta se creó, pero quedó pendiente de aprobación porque tu No.Control supera los 11 semestres. El administrador la revisará; cuando la apruebe podrás iniciar sesión.' : detail)
+          if (isRegister) setMode('login')
+        }
+        else if (/desactivada/i.test(detail)) setError(detail)
+        else if (!isRegister) setError('Número de control o contraseña incorrectos.')
+        else if (/año de ingreso/i.test(detail)) setError(detail)
         else if (/USERNAME_IS_ALREADY_TAKEN|already taken/i.test(code + detail)) setError('Ese número de control ya está registrado. Inicia sesión.')
         else if (/USER_ALREADY_EXISTS|already exists/i.test(code + detail)) setError('Ya existe una cuenta con ese correo.')
         else if (/PASSWORD_TOO_SHORT/i.test(code)) setError('La contraseña debe tener al menos 8 caracteres.')

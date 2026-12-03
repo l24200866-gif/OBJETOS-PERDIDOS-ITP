@@ -27,6 +27,7 @@ const adminNavigation = [
   { id: 'panel', label: 'Panel de control', icon: Home },
   { id: 'validar', label: 'Validar reportes', icon: FileSearch },
   { id: 'solicitudes', label: 'Solicitudes', icon: ClipboardList },
+  { id: 'publicados', label: 'Objetos publicados', icon: PackageSearch },
   { id: 'archivados', label: 'Casos archivados', icon: Archive },
   { id: 'usuarios', label: 'Usuarios y categorías', icon: Users },
 ]
@@ -34,11 +35,12 @@ const adminViewSections: Record<string, string> = {
   'admin-panel': 'panel',
   'admin-validar': 'validar',
   'admin-solicitudes': 'solicitudes',
+  'admin-publicados': 'publicados',
   'admin-archivados': 'archivados',
   'admin-usuarios': 'usuarios',
 }
 const adminViews: Record<string, View> = {
-  panel: 'admin', validar: 'admin', solicitudes: 'admin', archivados: 'admin', usuarios: 'admin',
+  panel: 'admin', validar: 'admin', solicitudes: 'admin', publicados: 'admin', archivados: 'admin', usuarios: 'admin',
 }
 
 export function LostFoundApp({ user, data }: { user: AppUser; data: AppData }) {

@@ -1,5 +1,6 @@
 import { pool } from '@/lib/db'
 import { ensureDatabase } from '@/lib/db/setup'
+import { semesterFromControlNumber } from '@/lib/campus'
 import {
   claimStatusLabels,
   reportStatusLabels,
@@ -62,13 +63,18 @@ function mapItem(row: Record<string, any>): CatalogItem {
   }
 }
 
+function isoDate(value: Date | string) {
+  return new Date(value).toISOString().slice(0, 10)
+}
+
 async function loadAdminData(): Promise<AdminData> {
-  const [metrics, weeklyRows, reports, claims, archivedItems, archivedReports, archivedClaims, users] = await Promise.all([
+  const [metrics, weeklyRows, reports, claims, archivedItems, archivedReports, archivedClaims, published, users] = await Promise.all([
     pool.query(`SELECT
       (SELECT count(*)::int FROM "reports" WHERE "status" = 'review') AS "pendingReports",
       (SELECT count(*)::int FROM "claims" WHERE "status" IN ('review', 'approved')) AS "openClaims",
       (SELECT count(*)::int FROM "items" WHERE "status" = 'available') AS "availableItems",
-      (SELECT count(*)::int FROM "items" WHERE "status" = 'returned' AND date_trunc('month', "updatedAt") = date_trunc('month', now())) AS "returnedThisMonth"`),
+      (SELECT count(*)::int FROM "items" WHERE "status" = 'returned' AND date_trunc('month', "updatedAt") = date_trunc('month', now())) AS "returnedThisMonth",
+      (SELECT count(*)::int FROM "user" WHERE "status" = 'pending') AS "pendingAccounts"`),
     pool.query(`SELECT "createdAt" FROM "reports" WHERE "createdAt" > now() - interval '7 days'
       UNION ALL SELECT "createdAt" FROM "claims" WHERE "createdAt" > now() - interval '7 days'`),
     pool.query(`SELECT r.*, u."name" AS "student", u."username" FROM "reports" r JOIN "user" u ON u."id" = r."userId"
@@ -76,10 +82,25 @@ async function loadAdminData(): Promise<AdminData> {
     pool.query(`SELECT c.*, i."name" AS "item", i."folio" AS "itemFolio", u."name" AS "student", u."username" FROM "claims" c
       JOIN "items" i ON i."id" = c."itemId" JOIN "user" u ON u."id" = c."userId"
       WHERE c."status" IN ('review', 'approved') ORDER BY c."createdAt" ASC`),
-    pool.query(`SELECT "folio", "name", "status", "updatedAt" FROM "items" WHERE "status" IN ('returned', 'archived') ORDER BY "updatedAt" DESC LIMIT 50`),
-    pool.query(`SELECT "folio", "name", "createdAt" FROM "reports" WHERE "status" = 'rejected' ORDER BY "createdAt" DESC LIMIT 50`),
-    pool.query(`SELECT c."folio", i."name", c."updatedAt" FROM "claims" c JOIN "items" i ON i."id" = c."itemId" WHERE c."status" = 'rejected' ORDER BY c."updatedAt" DESC LIMIT 50`),
-    pool.query(`SELECT "id", "username", "name", "program", "role" FROM "user" ORDER BY "createdAt" DESC`),
+    // Objetos entregados o retirados, con quién lo reportó y quién lo recibió
+    pool.query(`SELECT i.*, r."type" AS "reportType", ru."name" AS "reportedBy", ru."username" AS "reportedByUsername",
+        c."folio" AS "claimFolio", c."details" AS "claimDetails", c."adminComment" AS "claimComment", cu."name" AS "claimant", cu."username" AS "claimantUsername"
+      FROM "items" i
+      LEFT JOIN "reports" r ON r."id" = i."reportId"
+      LEFT JOIN "user" ru ON ru."id" = r."userId"
+      LEFT JOIN LATERAL (SELECT * FROM "claims" WHERE "itemId" = i."id" AND "status" = 'delivered' ORDER BY "updatedAt" DESC LIMIT 1) c ON true
+      LEFT JOIN "user" cu ON cu."id" = c."userId"
+      WHERE i."status" IN ('returned', 'archived') ORDER BY i."updatedAt" DESC LIMIT 100`),
+    pool.query(`SELECT r.*, u."name" AS "student", u."username" FROM "reports" r JOIN "user" u ON u."id" = r."userId"
+      WHERE r."status" = 'rejected' ORDER BY r."createdAt" DESC LIMIT 100`),
+    pool.query(`SELECT c.*, i."name" AS "item", i."category", i."location", i."description", i."image", i."foundAt", u."name" AS "claimant", u."username"
+      FROM "claims" c JOIN "items" i ON i."id" = c."itemId" JOIN "user" u ON u."id" = c."userId"
+      WHERE c."status" = 'rejected' ORDER BY c."updatedAt" DESC LIMIT 100`),
+    pool.query(`SELECT i.*, ru."name" AS "reportedBy" FROM "items" i
+      LEFT JOIN "reports" r ON r."id" = i."reportId" LEFT JOIN "user" ru ON ru."id" = r."userId"
+      WHERE i."status" IN ('available', 'in_claim') ORDER BY i."foundAt" DESC`),
+    pool.query(`SELECT "id", "username", "name", "email", "program", "role", "status", "createdAt" FROM "user"
+      ORDER BY CASE WHEN "status" = 'pending' THEN 0 ELSE 1 END, "createdAt" DESC`),
   ])
 
   // Actividad de los últimos 7 días (reportes + solicitudes)
@@ -94,10 +115,67 @@ async function loadAdminData(): Promise<AdminData> {
     if (day) day.total += 1
   }
 
+  const typeLabel = (type: string | null) => (type === 'found' ? 'Objeto encontrado' : type === 'lost' ? 'Objeto perdido' : null)
+  const withUser = (name: string | null, username: string | null) => (name ? `${name}${username ? ` · ${username}` : ''}` : null)
+
   const archived = [
-    ...archivedItems.rows.map((row) => ({ folio: row.folio, title: row.name, status: row.status === 'returned' ? 'Entregado' : 'Archivado', date: longDate(row.updatedAt), sort: new Date(row.updatedAt).getTime() })),
-    ...archivedReports.rows.map((row) => ({ folio: row.folio, title: row.name, status: 'Reporte rechazado', date: longDate(row.createdAt), sort: new Date(row.createdAt).getTime() })),
-    ...archivedClaims.rows.map((row) => ({ folio: row.folio, title: row.name, status: 'Solicitud rechazada', date: longDate(row.updatedAt), sort: new Date(row.updatedAt).getTime() })),
+    ...archivedItems.rows.map((row) => ({
+      key: `item-${row.id}`,
+      folio: row.folio,
+      title: row.name,
+      status: row.status === 'returned' ? 'Entregado' : 'Retirado del catálogo',
+      date: longDate(row.updatedAt),
+      category: row.category,
+      location: row.location,
+      description: row.description,
+      image: row.image,
+      foundAt: longDate(row.foundAt),
+      reportedBy: withUser(row.reportedBy, row.reportedByUsername),
+      reportType: typeLabel(row.reportType),
+      claimant: withUser(row.claimant, row.claimantUsername),
+      claimDetails: row.claimDetails,
+      claimFolio: row.claimFolio,
+      adminComment: row.status === 'archived' ? row.adminNote : row.claimComment,
+      sort: new Date(row.updatedAt).getTime(),
+    })),
+    ...archivedReports.rows.map((row) => ({
+      key: `report-${row.id}`,
+      folio: row.folio,
+      title: row.name,
+      status: 'Reporte rechazado',
+      date: longDate(row.createdAt),
+      category: row.category,
+      location: row.location,
+      description: row.description,
+      image: row.image,
+      foundAt: plainDate(row.date),
+      reportedBy: withUser(row.student, row.username),
+      reportType: typeLabel(row.type),
+      claimant: null,
+      claimDetails: null,
+      claimFolio: null,
+      adminComment: row.adminComment,
+      sort: new Date(row.createdAt).getTime(),
+    })),
+    ...archivedClaims.rows.map((row) => ({
+      key: `claim-${row.id}`,
+      folio: row.folio,
+      title: row.item,
+      status: 'Solicitud rechazada',
+      date: longDate(row.updatedAt),
+      category: row.category,
+      location: row.location,
+      description: row.description,
+      image: row.image,
+      foundAt: longDate(row.foundAt),
+      reportedBy: null,
+      reportType: null,
+      claimant: withUser(row.claimant, row.username),
+      claimDetails: row.details,
+      claimFolio: row.folio,
+      adminComment: row.adminComment,
+      sort: new Date(row.updatedAt).getTime(),
+    })),
   ].sort((a, b) => b.sort - a.sort).map(({ sort, ...rest }) => rest)
 
   return {
@@ -111,6 +189,7 @@ async function loadAdminData(): Promise<AdminData> {
       name: row.name,
       category: row.category,
       date: plainDate(row.date),
+      dateValue: isoDate(row.date),
       description: row.description,
       location: row.location,
       image: row.image,
@@ -131,7 +210,30 @@ async function loadAdminData(): Promise<AdminData> {
       date: longDate(row.createdAt),
     })),
     archived,
-    users: users.rows,
+    published: published.rows.map((row) => ({
+      id: row.id,
+      folio: row.folio,
+      name: row.name,
+      category: row.category,
+      location: row.location,
+      description: row.description,
+      image: row.image,
+      kind: row.kind,
+      status: row.status,
+      foundAt: longDate(row.foundAt),
+      reportedBy: row.reportedBy,
+    })),
+    users: users.rows.map((row) => ({
+      id: row.id,
+      username: row.username ?? '',
+      name: row.name,
+      email: row.email,
+      program: row.program,
+      role: row.role,
+      status: row.status,
+      semester: row.role === 'admin' ? null : semesterFromControlNumber(row.username ?? '')?.semester ?? null,
+      createdAt: longDate(row.createdAt),
+    })),
   }
 }
 

@@ -39,6 +39,7 @@ export type AdminReport = {
   location: string
   image: string | null
   status: string
+  dateValue: string
   student: string
   username: string
   createdAt: string
@@ -57,27 +58,58 @@ export type AdminClaim = {
 }
 
 export type ArchivedCase = {
+  key: string
   folio: string
   title: string
   status: string
   date: string
+  category: string
+  location: string
+  description: string
+  image: string | null
+  foundAt: string | null
+  reportedBy: string | null
+  reportType: string | null
+  claimant: string | null
+  claimDetails: string | null
+  claimFolio: string | null
+  adminComment: string | null
+}
+
+export type PublishedItem = {
+  id: number
+  folio: string
+  name: string
+  category: string
+  location: string
+  description: string
+  image: string | null
+  kind: string
+  status: string
+  foundAt: string
+  reportedBy: string | null
 }
 
 export type AdminUserRow = {
   id: string
   username: string
   name: string
+  email: string
   program: string | null
   role: string
+  status: string
+  semester: number | null
+  createdAt: string
 }
 
 export type AdminData = {
-  metrics: { pendingReports: number; openClaims: number; availableItems: number; returnedThisMonth: number }
+  metrics: { pendingReports: number; openClaims: number; availableItems: number; returnedThisMonth: number; pendingAccounts: number }
   weekly: { label: string; total: number }[]
   weeklyTotal: number
   reports: AdminReport[]
   claims: AdminClaim[]
   archived: ArchivedCase[]
+  published: PublishedItem[]
   users: AdminUserRow[]
 }
 

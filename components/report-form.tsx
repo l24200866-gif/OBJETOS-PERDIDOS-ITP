@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ArrowLeft, ArrowRight, Camera, CheckCircle2, FileCheck2, MapPin, ShieldCheck, UploadCloud } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { createReport } from '@/app/actions'
+import { campusLocations } from '@/lib/campus'
 
 // Reduce la foto antes de enviarla para que se guarde rápido en la base de datos
 function compressImage(file: File): Promise<string> {
@@ -104,7 +105,7 @@ export function ReportForm({ categories, onCancel, onComplete }: { categories: s
               <label className="form-label" htmlFor="category">Categoría <span>*</span><select id="category" name="category" defaultValue=""><option value="" disabled>Selecciona una categoría</option>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
               <label className="form-label" htmlFor="date">Fecha aproximada <span>*</span><input id="date" type="date" name="date" max={today} required /></label>
               <label className="form-label form-grid-full" htmlFor="description">Descripción detallada <span>*</span><textarea id="description" name="description" rows={4} placeholder="Marca, color, señas particulares… Evita descripciones generales." required /></label>
-              <label className="form-label form-grid-full" htmlFor="location">Lugar {type === 'lost' ? 'donde lo perdiste' : 'donde lo encontraste'} <span>*</span><select id="location" name="location" defaultValue=""><option value="" disabled>Selecciona un espacio del campus</option><option>Edificio Y · Aulas</option><option>Edificio Y · Planta baja</option><option>Mesitas afuera del Edificio Y</option><option>Laboratorio de Métodos</option><option>Centro de Cómputo</option><option>Área de Mantenimiento</option><option>Gimnasio Miguel Hidalgo</option><option>Otro espacio cercano</option></select></label>
+              <label className="form-label form-grid-full" htmlFor="location">Lugar {type === 'lost' ? 'donde lo perdiste' : 'donde lo encontraste'} <span>*</span><select id="location" name="location" defaultValue=""><option value="" disabled>Selecciona un espacio del campus</option>{campusLocations.map((place) => <option key={place}>{place}</option>)}</select></label>
             </div>
             <label className="upload-area" htmlFor="photo-upload"><input id="photo-upload" type="file" accept="image/png,image/jpeg" onChange={handlePhoto} /><span className="upload-icon"><UploadCloud /></span><span><strong>{photoName || 'Agrega una fotografía (opcional)'}</strong><small>JPG o PNG · máximo 2 MB</small></span><span className="upload-trigger">Elegir archivo</span></label>
             {photoError && <p className="form-error" role="alert">{photoError}</p>}

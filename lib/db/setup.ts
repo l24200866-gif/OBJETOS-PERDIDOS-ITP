@@ -17,9 +17,11 @@ CREATE TABLE IF NOT EXISTS "user" (
   "username" text UNIQUE,
   "displayUsername" text,
   "program" text,
-  "role" text NOT NULL DEFAULT 'student'
+  "role" text NOT NULL DEFAULT 'student',
+  "status" text NOT NULL DEFAULT 'active'
 );
 ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "role" text NOT NULL DEFAULT 'student';
+ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "status" text NOT NULL DEFAULT 'active';
 
 CREATE TABLE IF NOT EXISTS "session" (
   "id" text PRIMARY KEY,
@@ -93,10 +95,13 @@ CREATE TABLE IF NOT EXISTS "items" (
   "image" text,
   "status" text NOT NULL DEFAULT 'available',
   "reportId" integer REFERENCES "reports"("id") ON DELETE SET NULL,
+  "adminNote" text,
   "foundAt" timestamptz NOT NULL DEFAULT now(),
   "createdAt" timestamptz NOT NULL DEFAULT now(),
   "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE "items" ADD COLUMN IF NOT EXISTS "adminNote" text;
 
 CREATE TABLE IF NOT EXISTS "claims" (
   "id" serial PRIMARY KEY,

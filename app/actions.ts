@@ -6,6 +6,7 @@ import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { ensureDatabase } from '@/lib/db/setup'
 import type { AppUser } from '@/lib/app-types'
+import { campusLocations } from '@/lib/campus'
 
 type ActionResult = { ok: true; folio?: string; message?: string } | { ok: false; error: string }
 
@@ -15,9 +16,10 @@ export async function getCurrentUser(): Promise<AppUser | null> {
   await ensureDatabase()
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session?.user) return null
-  const { rows } = await pool.query('SELECT "id", "name", "email", "username", "program", "role" FROM "user" WHERE "id" = $1', [session.user.id])
-  if (!rows[0]) return null
-  return { ...rows[0], username: rows[0].username ?? '', role: rows[0].role === 'admin' ? 'admin' : 'student' }
+  const { rows } = await pool.query('SELECT "id", "name", "email", "username", "program", "role", "status" FROM "user" WHERE "id" = $1', [session.user.id])
+  if (!rows[0] || rows[0].status !== 'active') return null
+  const { status, ...user } = rows[0]
+  return { ...user, username: user.username ?? '', role: user.role === 'admin' ? 'admin' : 'student' }
 }
 
 async function requireUser() {
@@ -247,6 +249,116 @@ export async function deleteCategory(id: number): Promise<ActionResult> {
     await pool.query('DELETE FROM "categories" WHERE "id" = $1', [id])
     revalidatePath('/')
     return { ok: true, message: 'La categoría se eliminó.' }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+// ---------- Moderación de contenido (administrador) ----------
+
+type EditableFields = {
+  name: string
+  category: string
+  location: string
+  description: string
+  removeImage?: boolean
+}
+
+function cleanFields(input: EditableFields) {
+  const name = input.name?.trim()
+  const description = input.description?.trim()
+  const location = input.location?.trim()
+  if (!name || !input.category || !location || !description || description.length < 10) {
+    return { error: 'Completa nombre, categoría, lugar y una descripción de al menos 10 caracteres.' } as const
+  }
+  if (name.length > 80) return { error: 'El nombre es demasiado largo (máximo 80 caracteres).' } as const
+  if (!campusLocations.includes(location) && location.length > 80) return { error: 'El lugar es demasiado largo.' } as const
+  return { name, category: input.category, location, description, removeImage: Boolean(input.removeImage) } as const
+}
+
+export async function updateReport(reportId: number, input: EditableFields & { date: string }): Promise<ActionResult> {
+  try {
+    await requireAdmin()
+    const fields = cleanFields(input)
+    if ('error' in fields) return { ok: false, error: fields.error as string }
+    if (!input.date || new Date(input.date) > new Date()) return { ok: false, error: 'Revisa la fecha del reporte.' }
+    const result = await pool.query(
+      `UPDATE "reports" SET "name" = $2, "category" = $3, "location" = $4, "description" = $5, "date" = $6,
+       "image" = CASE WHEN $7 THEN NULL ELSE "image" END WHERE "id" = $1`,
+      [reportId, fields.name, fields.category, fields.location, fields.description, input.date, fields.removeImage],
+    )
+    if (!result.rowCount) return { ok: false, error: 'El reporte ya no existe.' }
+    revalidatePath('/')
+    return { ok: true, message: 'El reporte se actualizó. Ya puedes aprobarlo o rechazarlo.' }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+export async function updateItem(itemId: number, input: EditableFields): Promise<ActionResult> {
+  try {
+    await requireAdmin()
+    const fields = cleanFields(input)
+    if ('error' in fields) return { ok: false, error: fields.error as string }
+    const { rows } = await pool.query('SELECT "kind" FROM "items" WHERE "id" = $1', [itemId])
+    if (!rows[0]) return { ok: false, error: 'El objeto ya no existe.' }
+    await pool.query(
+      `UPDATE "items" SET "name" = $2, "category" = $3, "location" = $4, "description" = $5,
+       "image" = CASE WHEN $6 THEN $7 ELSE "image" END, "updatedAt" = now() WHERE "id" = $1`,
+      [itemId, fields.name, fields.category, fields.location, fields.description, fields.removeImage, imageForKind[rows[0].kind] ?? null],
+    )
+    revalidatePath('/')
+    return { ok: true, message: 'La publicación se actualizó.' }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+export async function archiveItem(itemId: number, reason: string): Promise<ActionResult> {
+  try {
+    await requireAdmin()
+    const note = reason?.trim()
+    if (!note) return { ok: false, error: 'Escribe el motivo para retirar la publicación.' }
+    const { rows } = await pool.query('SELECT "id", "name", "status" FROM "items" WHERE "id" = $1', [itemId])
+    const item = rows[0]
+    if (!item) return { ok: false, error: 'El objeto ya no existe.' }
+    await pool.query(`UPDATE "items" SET "status" = 'archived', "adminNote" = $2, "updatedAt" = now() WHERE "id" = $1`, [itemId, note])
+    // Si alguien lo estaba reclamando, se cierra su solicitud y se le avisa
+    const open = await pool.query(`UPDATE "claims" SET "status" = 'rejected', "adminComment" = $2, "updatedAt" = now() WHERE "itemId" = $1 AND "status" IN ('review', 'approved') RETURNING "userId", "folio"`, [itemId, `Publicación retirada: ${note}`])
+    for (const claim of open.rows) await notify(claim.userId, 'Solicitud cerrada', `Tu solicitud ${claim.folio} se cerró porque la publicación de "${item.name}" fue retirada.`)
+    revalidatePath('/')
+    return { ok: true, message: `"${item.name}" se retiró del catálogo y pasó a casos archivados.` }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+// ---------- Cuentas de estudiantes (administrador) ----------
+
+export async function approveAccount(userId: string): Promise<ActionResult> {
+  try {
+    await requireAdmin()
+    const result = await pool.query(`UPDATE "user" SET "status" = 'active', "updatedAt" = now() WHERE "id" = $1 AND "status" = 'pending' RETURNING "name"`, [userId])
+    if (!result.rowCount) return { ok: false, error: 'La cuenta ya no está pendiente.' }
+    await notify(userId, 'Cuenta aprobada', 'El administrador aprobó tu cuenta. ¡Bienvenido al sistema de Objetos Perdidos ITP!')
+    revalidatePath('/')
+    return { ok: true, message: `La cuenta de ${result.rows[0].name} fue aprobada. Ya puede iniciar sesión.` }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+export async function deleteAccount(userId: string): Promise<ActionResult> {
+  try {
+    const admin = await requireAdmin()
+    if (userId === admin.id) return { ok: false, error: 'No puedes eliminar tu propia cuenta.' }
+    const { rows } = await pool.query('SELECT "name", "role" FROM "user" WHERE "id" = $1', [userId])
+    if (!rows[0]) return { ok: false, error: 'La cuenta ya no existe.' }
+    if (rows[0].role === 'admin') return { ok: false, error: 'Primero quita el rol de administrador a esta cuenta.' }
+    // Los objetos que se publicaron gracias a sus reportes se conservan en el catálogo
+    await pool.query('DELETE FROM "user" WHERE "id" = $1', [userId])
+    revalidatePath('/')
+    return { ok: true, message: `La cuenta de ${rows[0].name} se eliminó.` }
   } catch (error) {
     return failure(error)
   }

@@ -12,6 +12,7 @@ export const user = pgTable('user', {
   displayUsername: text('displayUsername'),
   program: text('program'),
   role: text('role').notNull().default('student'),
+  status: text('status').notNull().default('active'),
 })
 
 export const session = pgTable('session', {
@@ -90,6 +91,7 @@ export const items = pgTable('items', {
   image: text('image'),
   status: text('status').notNull().default('available'),
   reportId: integer('reportId').references(() => reports.id, { onDelete: 'set null' }),
+  adminNote: text('adminNote'),
   foundAt: timestamp('foundAt', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('createdAt', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updatedAt', { withTimezone: true }).notNull().defaultNow(),

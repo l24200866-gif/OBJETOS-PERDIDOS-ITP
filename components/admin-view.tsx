@@ -2,10 +2,12 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Archive, ArrowDownRight, ArrowRight, ArrowUpRight, Check, CheckCircle2, Clock3, FileSearch, MoreHorizontal, PackageCheck, X } from 'lucide-react'
+import { Archive, ArrowDownRight, ArrowRight, ArrowUpRight, Check, CheckCircle2, Clock3, FileSearch, MoreHorizontal, PackageCheck, Pencil, Trash2, UserCheck, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { addCategory, deleteCategory, reviewClaim, reviewReport, setUserRole } from '@/app/actions'
-import { claimStatusLabels, type AdminClaim, type AdminData, type AdminReport } from '@/lib/app-types'
+import { addCategory, approveAccount, archiveItem, deleteAccount, deleteCategory, reviewClaim, reviewReport, setUserRole, updateItem, updateReport } from '@/app/actions'
+import { claimStatusLabels, type AdminClaim, type AdminData, type AdminReport, type ArchivedCase, type PublishedItem } from '@/lib/app-types'
+import { campusLocations, MAX_SEMESTERS } from '@/lib/campus'
+import { ObjectVisual } from '@/components/object-visual'
 
 type AdminViewProps = {
   data: AdminData
@@ -51,7 +53,9 @@ function useAdminAction() {
 }
 
 export function AdminView({ data, categories, section, onSectionChange }: AdminViewProps) {
-  if (section === 'validar') return <ValidationSection reports={data.reports} />
+  const categoryNames = categories.map((category) => category.name)
+  if (section === 'validar') return <ValidationSection reports={data.reports} categories={categoryNames} />
+  if (section === 'publicados') return <PublishedSection items={data.published} categories={categoryNames} />
   if (section === 'solicitudes') return <ClaimsSection claims={data.claims} />
 
   const maxWeekly = Math.max(1, ...data.weekly.map((day) => day.total))
@@ -60,6 +64,7 @@ export function AdminView({ data, categories, section, onSectionChange }: AdminV
     <div className="page-content admin-page">
       <div className="page-title-row"><div><p className="eyebrow">ADMINISTRACIÓN DEL CAMPUS</p><h1>{section === 'archivados' ? 'Casos archivados' : section === 'usuarios' ? 'Usuarios y categorías' : 'Panel de control'}</h1><p className="page-intro">{section === 'panel' ? 'Un resumen claro para que nada se quede sin resolver.' : 'Gestiona los casos del sistema de Objetos Perdidos ITP.'}</p></div><span className="admin-date"><Clock3 size={15} /> Datos en tiempo real</span></div>
       {section === 'panel' && <>
+        {data.metrics.pendingAccounts > 0 && <div className="admin-alert"><UserCheck size={18} /><span><strong>{data.metrics.pendingAccounts} {data.metrics.pendingAccounts === 1 ? 'cuenta espera' : 'cuentas esperan'} tu aprobación.</strong> Son números de control con más de {MAX_SEMESTERS} semestres.</span><button className="text-link" onClick={() => onSectionChange('usuarios')}>Revisar <ArrowRight size={15} /></button></div>}
         <div className="admin-metrics">
           <MetricCard label="Reportes por validar" value={data.metrics.pendingReports} trend={data.metrics.pendingReports ? 'Requieren tu atención' : 'Todo revisado'} icon={<FileSearch />} tone="gold" />
           <MetricCard label="Solicitudes abiertas" value={data.metrics.openClaims} trend="En revisión o por entregar" icon={<Clock3 />} tone="blue" />
@@ -82,7 +87,7 @@ export function AdminView({ data, categories, section, onSectionChange }: AdminV
           </section>
         </div>
       </>}
-      {section === 'archivados' && <section className="records-panel admin-list-panel"><div className="admin-card-heading"><div><p className="eyebrow">HISTORIAL</p><h2>Casos archivados</h2></div><span className="catalog-count">{data.archived.length} casos</span></div><div className="records-table-wrap"><table className="records-table"><thead><tr><th>Referencia</th><th>Objeto</th><th>Estado final</th><th>Fecha</th><th><span className="sr-only">Tipo</span></th></tr></thead><tbody>{data.archived.map((entry) => <tr key={`${entry.folio}-${entry.status}`}><td className="record-id">{entry.folio}</td><td><strong>{entry.title}</strong></td><td><span className={`status-chip ${entry.status === 'Entregado' ? 'status-published' : 'status-rejected'}`}><span />{entry.status}</span></td><td>{entry.date}</td><td><Archive size={16} /></td></tr>)}</tbody></table>{data.archived.length === 0 && <div className="table-empty"><p>Aún no hay casos archivados. Aquí aparecerán los objetos entregados y los casos rechazados.</p></div>}</div></section>}
+      {section === 'archivados' && <ArchivedSection cases={data.archived} />}
       {section === 'usuarios' && <UsersSection users={data.users} categories={categories} />}
     </div>
   )
@@ -92,9 +97,10 @@ function MetricCard({ label, value, trend, icon, tone }: { label: string; value:
   return <article className="metric-card"><span className={`metric-icon metric-icon--${tone}`}>{icon}</span><span className="metric-label">{label}</span><strong>{value}</strong><span className="metric-trend">{trend}</span></article>
 }
 
-function ValidationSection({ reports }: { reports: AdminReport[] }) {
+function ValidationSection({ reports, categories }: { reports: AdminReport[]; categories: string[] }) {
   const [selectedId, setSelectedId] = useState<number | null>(reports[0]?.id ?? null)
   const [comment, setComment] = useState('')
+  const [editing, setEditing] = useState(false)
   const { pending, feedback, setFeedback, run } = useAdminAction()
   const selected = reports.find((report) => report.id === selectedId) ?? reports[0]
 
@@ -110,16 +116,27 @@ function ValidationSection({ reports }: { reports: AdminReport[] }) {
   return (
     <div className="page-content admin-page">
       <div className="page-title-row"><div><p className="eyebrow">REVISIÓN DE CONTENIDO</p><h1>Validar reportes</h1><p className="page-intro">Verifica la información antes de publicar en el catálogo.</p></div><span className="catalog-count"><span className="count-dot" /> {reports.length} pendientes</span></div>
-      <div className="validation-layout"><aside className="validation-queue"><div className="queue-header"><strong>Por revisar</strong><span>{reports.length}</span></div>{reports.map((report) => <button key={report.id} className={`queue-item ${selected.id === report.id ? 'is-active' : ''}`} onClick={() => { setSelectedId(report.id); setFeedback(null); setComment('') }}><span className="queue-item-dot" /><span><strong>{report.name}</strong><small>{report.folio} · {report.type === 'found' ? 'Encontrado' : 'Perdido'}</small><small>{report.student} · {report.createdAt}</small></span><ArrowUpRight size={15} /></button>)}</aside>
+      <div className="validation-layout"><aside className="validation-queue"><div className="queue-header"><strong>Por revisar</strong><span>{reports.length}</span></div>{reports.map((report) => <button key={report.id} className={`queue-item ${selected.id === report.id ? 'is-active' : ''}`} onClick={() => { setSelectedId(report.id); setFeedback(null); setComment(''); setEditing(false) }}><span className="queue-item-dot" /><span><strong>{report.name}</strong><small>{report.folio} · {report.type === 'found' ? 'Encontrado' : 'Perdido'}</small><small>{report.student} · {report.createdAt}</small></span><ArrowUpRight size={15} /></button>)}</aside>
         <section className="review-card">
           <div className="review-heading"><span className="review-avatar">{initials}</span><span><p className="eyebrow">{typeLabel.toUpperCase()} · {selected.folio}</p><h2>{selected.name}</h2><small>Enviado por {selected.student} · {selected.username}</small></span><span className="status-chip status-review"><span />En revisión</span></div>
+          {editing ? <ContentEditor
+            key={selected.id}
+            initial={{ name: selected.name, category: selected.category, location: selected.location, description: selected.description, date: selected.dateValue }}
+            categories={categories}
+            hasImage={Boolean(selected.image)}
+            pending={pending}
+            onCancel={() => setEditing(false)}
+            onSave={(values) => run(() => updateReport(selected.id, values), () => setEditing(false))}
+          /> : <>
           <div className="review-facts"><span><small>Ubicación</small><strong>{selected.location}</strong></span><span><small>Fecha del {selected.type === 'found' ? 'hallazgo' : 'extravío'}</small><strong>{selected.date}</strong></span><span><small>Categoría</small><strong>{selected.category}</strong></span><span><small>Cuenta</small><strong>{selected.student} · Estudiante</strong></span></div>
           <div className="review-description"><p className="eyebrow">DESCRIPCIÓN DEL OBJETO</p><p>{selected.description}</p>{selected.image && <img className="review-photo" src={selected.image} alt={`Foto de ${selected.name}`} />}</div>
+          <button className="text-link edit-toggle" onClick={() => { setEditing(true); setFeedback(null) }}><Pencil size={14} /> Editar contenido del reporte</button>
+          </>}
           <label className="form-label" htmlFor="admin-comment">Comentario para el estudiante <small>Opcional al aprobar; obligatorio si rechazas.</small><textarea id="admin-comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Escribe una nota clara y respetuosa…" rows={3} /></label>
           <FeedbackLine feedback={feedback} />
           <div className="review-actions">
-            <Button disabled={pending} onClick={() => run(() => reviewReport(selected.id, 'approve', comment), () => setComment(''))}><Check data-icon="inline-start" /> {pending ? 'Guardando…' : selected.type === 'found' ? 'Aprobar y publicar' : 'Aprobar reporte'}</Button>
-            <Button variant="destructive" disabled={pending} onClick={() => run(() => reviewReport(selected.id, 'reject', comment), () => setComment(''))}><X data-icon="inline-start" /> Rechazar</Button>
+            <Button disabled={pending || editing} onClick={() => run(() => reviewReport(selected.id, 'approve', comment), () => setComment(''))}><Check data-icon="inline-start" /> {pending ? 'Guardando…' : selected.type === 'found' ? 'Aprobar y publicar' : 'Aprobar reporte'}</Button>
+            <Button variant="destructive" disabled={pending || editing} onClick={() => run(() => reviewReport(selected.id, 'reject', comment), () => setComment(''))}><X data-icon="inline-start" /> Rechazar</Button>
           </div>
         </section>
       </div>
@@ -163,20 +180,171 @@ function ClaimRows({ claim, open, pending, comment, onComment, onToggle, onDecis
 
 function UsersSection({ users, categories }: { users: AdminData['users']; categories: { id: number; name: string }[] }) {
   const [newCategory, setNewCategory] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
   const { pending, feedback, run } = useAdminAction()
+  const pendingUsers = users.filter((user) => user.status === 'pending')
+  const activeUsers = users.filter((user) => user.status !== 'pending' && `${user.name} ${user.username} ${user.program ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
+
+  const semesterLabel = (semester: number | null) => semester === null ? '—' : `${semester}°`
 
   return (
-    <div className="admin-content-grid users-grid">
-      <section className="records-panel admin-list-panel"><div className="admin-card-heading"><div><p className="eyebrow">ACCESO AL SISTEMA</p><h2>Usuarios registrados</h2></div><span className="catalog-count">{users.length} usuarios</span></div>
-        <FeedbackLine feedback={feedback} />
-        <div className="records-table-wrap"><table className="records-table"><thead><tr><th>No. control</th><th>Nombre</th><th>Carrera</th><th>Rol</th><th><span className="sr-only">Acción</span></th></tr></thead><tbody>
-          {users.map((user) => <tr key={user.id}><td className="record-id">{user.username}</td><td><strong>{user.name}</strong></td><td>{user.program || '—'}</td><td>{user.role === 'admin' ? 'Administrador' : 'Estudiante'}</td><td><button className="text-link" disabled={pending} onClick={() => run(() => setUserRole(user.id, user.role === 'admin' ? 'student' : 'admin'))}>{user.role === 'admin' ? 'Quitar admin' : 'Hacer admin'}</button></td></tr>)}
-        </tbody></table></div>
+    <div className="users-stack">
+      <FeedbackLine feedback={feedback} />
+      <section className="records-panel admin-list-panel pending-accounts">
+        <div className="admin-card-heading"><div><p className="eyebrow">CONTROL DE ACCESO</p><h2>Cuentas por aprobar</h2></div><span className="catalog-count">{pendingUsers.length} pendientes</span></div>
+        <p className="editor-hint">Los números de control que superan los {MAX_SEMESTERS} semestres en el semestre vigente no entran directo: revisa si la persona sigue inscrita antes de aprobarla. Así evitamos cuentas fantasma.</p>
+        {pendingUsers.length === 0 ? <p className="queue-empty">No hay cuentas esperando aprobación.</p> : <div className="records-table-wrap"><table className="records-table"><thead><tr><th>No. control</th><th>Nombre</th><th>Carrera</th><th>Semestre calculado</th><th>Registro</th><th>Acción</th></tr></thead><tbody>
+          {pendingUsers.map((user) => <tr key={user.id}><td className="record-id">{user.username}</td><td><strong>{user.name}</strong><small className="cell-sub">{user.email}</small></td><td>{user.program || '—'}</td><td><span className="status-chip status-review"><span />{semesterLabel(user.semester)}</span></td><td>{user.createdAt}</td><td className="cell-actions"><Button size="sm" disabled={pending} onClick={() => run(() => approveAccount(user.id))}><UserCheck data-icon="inline-start" /> Aprobar</Button><Button size="sm" variant="destructive" disabled={pending} onClick={() => run(() => deleteAccount(user.id))}><X data-icon="inline-start" /> Rechazar</Button></td></tr>)}
+        </tbody></table></div>}
       </section>
-      <section className="records-panel category-panel"><div className="admin-card-heading"><div><p className="eyebrow">ORGANIZA EL CATÁLOGO</p><h2>Categorías</h2></div></div>
-        <form className="category-form" onSubmit={(event) => { event.preventDefault(); run(() => addCategory(newCategory), () => setNewCategory('')) }}><label htmlFor="new-category">Agregar categoría</label><div><input id="new-category" value={newCategory} onChange={(event) => setNewCategory(event.target.value)} placeholder="Ej. Paraguas" /><Button type="submit" size="sm" disabled={pending}>Agregar</Button></div></form>
-        <div className="category-tags">{categories.map((category) => <span key={category.id}>{category.name}<button aria-label={`Eliminar categoría ${category.name}`} disabled={pending} onClick={() => run(() => deleteCategory(category.id))}><X size={13} /></button></span>)}</div>
+
+      <div className="admin-content-grid users-grid">
+        <section className="records-panel admin-list-panel"><div className="admin-card-heading"><div><p className="eyebrow">ACCESO AL SISTEMA</p><h2>Usuarios registrados</h2></div><input className="admin-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar usuario" aria-label="Buscar usuario" /></div>
+          <div className="records-table-wrap"><table className="records-table"><thead><tr><th>No. control</th><th>Nombre</th><th>Carrera</th><th>Semestre</th><th>Rol</th><th>Acciones</th></tr></thead><tbody>
+            {activeUsers.map((user) => <tr key={user.id}>
+              <td className="record-id">{user.username}</td>
+              <td><strong>{user.name}</strong></td>
+              <td>{user.program || '—'}</td>
+              <td>{user.role === 'admin' ? '—' : <span className={user.semester !== null && user.semester > MAX_SEMESTERS ? 'semester-warning' : ''}>{semesterLabel(user.semester)}</span>}</td>
+              <td>{user.role === 'admin' ? 'Administrador' : 'Estudiante'}</td>
+              <td className="cell-actions">
+                <button className="text-link" disabled={pending} onClick={() => run(() => setUserRole(user.id, user.role === 'admin' ? 'student' : 'admin'))}>{user.role === 'admin' ? 'Quitar admin' : 'Hacer admin'}</button>
+                {user.role !== 'admin' && (confirmDelete === user.id
+                  ? <><Button size="sm" variant="destructive" disabled={pending} onClick={() => run(() => deleteAccount(user.id), () => setConfirmDelete(null))}>Confirmar</Button><button className="text-link" onClick={() => setConfirmDelete(null)}>No</button></>
+                  : <button className="text-link danger-link" disabled={pending} onClick={() => setConfirmDelete(user.id)}><Trash2 size={13} /> Eliminar</button>)}
+              </td>
+            </tr>)}
+          </tbody></table></div>
+        </section>
+        <section className="records-panel category-panel"><div className="admin-card-heading"><div><p className="eyebrow">ORGANIZA EL CATÁLOGO</p><h2>Categorías</h2></div></div>
+          <form className="category-form" onSubmit={(event) => { event.preventDefault(); run(() => addCategory(newCategory), () => setNewCategory('')) }}><label htmlFor="new-category">Agregar categoría</label><div><input id="new-category" value={newCategory} onChange={(event) => setNewCategory(event.target.value)} placeholder="Ej. Paraguas" /><Button type="submit" size="sm" disabled={pending}>Agregar</Button></div></form>
+          <div className="category-tags">{categories.map((category) => <span key={category.id}>{category.name}<button aria-label={`Eliminar categoría ${category.name}`} disabled={pending} onClick={() => run(() => deleteCategory(category.id))}><X size={13} /></button></span>)}</div>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+type EditorValues = { name: string; category: string; location: string; description: string; date: string; removeImage: boolean }
+
+// Formulario para que el administrador corrija o limpie el contenido de un reporte o publicación
+function ContentEditor({ initial, categories, hasImage, pending, showDate = true, onCancel, onSave }: {
+  initial: Omit<EditorValues, 'removeImage'>
+  categories: string[]
+  hasImage: boolean
+  pending: boolean
+  showDate?: boolean
+  onCancel: () => void
+  onSave: (values: EditorValues) => void
+}) {
+  const [values, setValues] = useState<EditorValues>({ ...initial, removeImage: false })
+  const set = (field: keyof EditorValues, value: string | boolean) => setValues((current) => ({ ...current, [field]: value }))
+  const categoryOptions = categories.includes(values.category) ? categories : [values.category, ...categories]
+  const locationOptions = campusLocations.includes(values.location) ? campusLocations : [values.location, ...campusLocations]
+
+  return (
+    <div className="content-editor">
+      <p className="eyebrow">EDITAR CONTENIDO</p>
+      <p className="editor-hint">Corrige o elimina cualquier texto o foto inapropiada antes de publicarlo.</p>
+      <label className="form-label" htmlFor="edit-name">Nombre del objeto<input id="edit-name" value={values.name} maxLength={80} onChange={(event) => set('name', event.target.value)} /></label>
+      <div className="editor-row">
+        <label className="form-label" htmlFor="edit-category">Categoría<select id="edit-category" value={values.category} onChange={(event) => set('category', event.target.value)}>{categoryOptions.map((option) => <option key={option}>{option}</option>)}</select></label>
+        <label className="form-label" htmlFor="edit-location">Lugar<select id="edit-location" value={values.location} onChange={(event) => set('location', event.target.value)}>{locationOptions.map((option) => <option key={option}>{option}</option>)}</select></label>
+        {showDate && <label className="form-label" htmlFor="edit-date">Fecha<input id="edit-date" type="date" value={values.date} onChange={(event) => set('date', event.target.value)} /></label>}
+      </div>
+      <label className="form-label" htmlFor="edit-description">Descripción<textarea id="edit-description" rows={4} value={values.description} onChange={(event) => set('description', event.target.value)} /></label>
+      {hasImage && <label className="check-line editor-check"><input type="checkbox" checked={values.removeImage} onChange={(event) => set('removeImage', event.target.checked)} /> Quitar la foto (si es inapropiada o no corresponde al objeto)</label>}
+      <div className="review-actions"><Button disabled={pending} onClick={() => onSave(values)}><Check data-icon="inline-start" /> {pending ? 'Guardando…' : 'Guardar cambios'}</Button><Button variant="outline" disabled={pending} onClick={onCancel}>Cancelar</Button></div>
+    </div>
+  )
+}
+
+function PublishedSection({ items, categories }: { items: PublishedItem[]; categories: string[] }) {
+  const [openId, setOpenId] = useState<number | null>(null)
+  const [mode, setMode] = useState<'edit' | 'retire'>('edit')
+  const [reason, setReason] = useState('')
+  const [query, setQuery] = useState('')
+  const { pending, feedback, setFeedback, run } = useAdminAction()
+  const visible = items.filter((item) => `${item.name} ${item.folio} ${item.location}`.toLowerCase().includes(query.trim().toLowerCase()))
+
+  return (
+    <div className="page-content admin-page">
+      <div className="page-title-row"><div><p className="eyebrow">MODERACIÓN DEL CATÁLOGO</p><h1>Objetos publicados</h1><p className="page-intro">Revisa lo que ven los estudiantes. Puedes corregir una publicación o retirarla si tiene contenido indebido.</p></div><span className="catalog-count"><span className="count-dot" /> {items.length} publicados</span></div>
+      <section className="records-panel admin-list-panel">
+        <div className="admin-card-heading"><div><p className="eyebrow">CATÁLOGO ACTUAL</p><h2>Publicaciones</h2></div><input className="admin-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por nombre, folio o lugar" aria-label="Buscar publicaciones" /></div>
+        <FeedbackLine feedback={feedback} />
+        <div className="published-list">
+          {visible.length === 0 && <p className="queue-empty">No hay publicaciones que coincidan.</p>}
+          {visible.map((item) => <article key={item.id} className="published-row">
+            <div className="published-summary">
+              <ObjectVisual item={{ kind: item.kind as never, color: 'blue', name: item.name, image: item.image }} compact />
+              <span className="published-text"><strong>{item.name}</strong><small>{item.folio} · {item.category} · {item.location}</small><small>{item.reportedBy ? `Reportado por ${item.reportedBy}` : 'Registrado por la administración'} · {item.foundAt}{item.status === 'in_claim' ? ' · Con solicitud en proceso' : ''}</small></span>
+              <span className="published-actions">
+                <Button size="sm" variant="outline" onClick={() => { setOpenId(openId === item.id && mode === 'edit' ? null : item.id); setMode('edit'); setFeedback(null) }}><Pencil data-icon="inline-start" /> Editar</Button>
+                <Button size="sm" variant="destructive" onClick={() => { setOpenId(openId === item.id && mode === 'retire' ? null : item.id); setMode('retire'); setReason(''); setFeedback(null) }}><Archive data-icon="inline-start" /> Retirar</Button>
+              </span>
+            </div>
+            {openId === item.id && mode === 'edit' && <ContentEditor
+              key={`edit-${item.id}`}
+              initial={{ name: item.name, category: item.category, location: item.location, description: item.description, date: '' }}
+              categories={categories}
+              hasImage={Boolean(item.image && item.image.startsWith('data:'))}
+              showDate={false}
+              pending={pending}
+              onCancel={() => setOpenId(null)}
+              onSave={(values) => run(() => updateItem(item.id, values), () => setOpenId(null))}
+            />}
+            {openId === item.id && mode === 'retire' && <div className="content-editor">
+              <p className="eyebrow">RETIRAR DEL CATÁLOGO</p>
+              <label className="form-label" htmlFor={`retire-${item.id}`}>Motivo<textarea id={`retire-${item.id}`} rows={2} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Ej. Contenido inapropiado en la descripción" /></label>
+              <div className="review-actions"><Button variant="destructive" disabled={pending} onClick={() => run(() => archiveItem(item.id, reason), () => setOpenId(null))}><Archive data-icon="inline-start" /> {pending ? 'Retirando…' : 'Confirmar retiro'}</Button><Button variant="outline" disabled={pending} onClick={() => setOpenId(null)}>Cancelar</Button></div>
+            </div>}
+          </article>)}
+        </div>
       </section>
     </div>
   )
+}
+
+function ArchivedSection({ cases }: { cases: ArchivedCase[] }) {
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const visible = cases.filter((entry) => `${entry.title} ${entry.folio} ${entry.status}`.toLowerCase().includes(query.trim().toLowerCase()))
+
+  return (
+    <section className="records-panel admin-list-panel">
+      <div className="admin-card-heading"><div><p className="eyebrow">HISTORIAL</p><h2>Casos archivados</h2></div><input className="admin-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por objeto o folio" aria-label="Buscar casos archivados" /></div>
+      <div className="records-table-wrap"><table className="records-table"><thead><tr><th>Referencia</th><th>Objeto</th><th>Estado final</th><th>Fecha</th><th>Detalle</th></tr></thead><tbody>
+        {visible.map((entry) => <ArchivedRows key={entry.key} entry={entry} open={openKey === entry.key} onToggle={() => setOpenKey(openKey === entry.key ? null : entry.key)} />)}
+      </tbody></table>{visible.length === 0 && <div className="table-empty"><p>{cases.length === 0 ? 'Aún no hay casos archivados. Aquí aparecerán los objetos entregados y los casos rechazados.' : 'No hay casos que coincidan con la búsqueda.'}</p></div>}</div>
+    </section>
+  )
+}
+
+function ArchivedRows({ entry, open, onToggle }: { entry: ArchivedCase; open: boolean; onToggle: () => void }) {
+  const fact = (label: string, value: string | null) => value ? <span><small>{label}</small><strong>{value}</strong></span> : null
+  return <>
+    <tr><td className="record-id">{entry.folio}</td><td><strong>{entry.title}</strong></td><td><span className={`status-chip ${entry.status === 'Entregado' ? 'status-published' : 'status-rejected'}`}><span />{entry.status}</span></td><td>{entry.date}</td><td><Button size="sm" variant="outline" onClick={onToggle}>{open ? 'Ocultar' : 'Ver información'}</Button></td></tr>
+    {open && <tr className="record-detail-row"><td colSpan={5}>
+      <div className="archived-detail">
+        {entry.image ? <img className="archived-photo" src={entry.image} alt={entry.title} /> : <div className="archived-photo archived-photo--empty"><Archive size={22} /></div>}
+        <div>
+          <div className="review-facts archived-facts">
+            {fact('Categoría', entry.category)}
+            {fact('Lugar', entry.location)}
+            {fact('Fecha del hallazgo o reporte', entry.foundAt)}
+            {fact('Tipo de reporte', entry.reportType)}
+            {fact('Reportado por', entry.reportedBy)}
+            {fact(entry.status === 'Entregado' ? 'Entregado a' : 'Solicitado por', entry.claimant)}
+            {fact('Folio de la solicitud', entry.claimFolio !== entry.folio ? entry.claimFolio : null)}
+            {fact('Fecha de cierre', entry.date)}
+          </div>
+          <p className="archived-text"><strong>Descripción:</strong> {entry.description}</p>
+          {entry.claimDetails && <p className="archived-text"><strong>Lo que describió quien lo reclamó:</strong> {entry.claimDetails}</p>}
+          {entry.adminComment && <p className="archived-text"><strong>Comentario del administrador:</strong> {entry.adminComment}</p>}
+        </div>
+      </div>
+    </td></tr>}
+  </>
 }
