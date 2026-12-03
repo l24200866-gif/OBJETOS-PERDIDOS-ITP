@@ -161,6 +161,14 @@ async function seed() {
     }
   }
 
+  // Mantiene los objetos de ejemplo con los lugares actuales (Edificio Y y alrededores)
+  for (const item of seedItems) {
+    await pool.query(
+      'UPDATE "items" SET "location" = $2, "description" = $3 WHERE "folio" = $1 AND "reportId" IS NULL AND ("location" <> $2 OR "description" <> $3)',
+      [item.reference, item.location, item.description],
+    )
+  }
+
   for (const account of demoAccounts) await createAccountIfMissing(account)
 }
 
