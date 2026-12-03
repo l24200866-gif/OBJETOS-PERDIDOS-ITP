@@ -8,6 +8,7 @@ import { addCategory, approveAccount, archiveItem, deleteAccount, deleteCategory
 import { claimStatusLabels, type AdminClaim, type AdminData, type AdminReport, type ArchivedCase, type PublishedItem } from '@/lib/app-types'
 import { campusLocations, MAX_SEMESTERS } from '@/lib/campus'
 import { ObjectVisual } from '@/components/object-visual'
+import { DocumentPreview } from '@/components/document-preview'
 
 type AdminViewProps = {
   data: AdminData
@@ -64,8 +65,8 @@ export function AdminView({ data, categories, section, onSectionChange }: AdminV
     <div className="page-content admin-page">
       <div className="page-title-row"><div><p className="eyebrow">ADMINISTRACIÓN DEL CAMPUS</p><h1>{section === 'archivados' ? 'Casos archivados' : section === 'usuarios' ? 'Usuarios y categorías' : 'Panel de control'}</h1><p className="page-intro">{section === 'panel' ? 'Un resumen claro para que nada se quede sin resolver.' : 'Gestiona los casos del sistema de Objetos Perdidos ITP.'}</p></div><span className="admin-date"><Clock3 size={15} /> Datos en tiempo real</span></div>
       {section === 'panel' && <>
-        {data.metrics.pendingIds > 0 && <div className="admin-alert admin-alert--blue"><IdCard size={18} /><span><strong>{data.metrics.pendingIds} {data.metrics.pendingIds === 1 ? 'credencial nueva' : 'credenciales nuevas'} por revisar.</strong> Los estudiantes ya pueden usar la plataforma; verifica que la credencial sea real.</span><button className="text-link" onClick={() => onSectionChange('usuarios')}>Revisar <ArrowRight size={15} /></button></div>}
-        {data.metrics.pendingAccounts > 0 && <div className="admin-alert"><UserCheck size={18} /><span><strong>{data.metrics.pendingAccounts} {data.metrics.pendingAccounts === 1 ? 'cuenta espera' : 'cuentas esperan'} tu aprobación.</strong> Son números de control con más de {MAX_SEMESTERS} semestres.</span><button className="text-link" onClick={() => onSectionChange('usuarios')}>Revisar <ArrowRight size={15} /></button></div>}
+        {data.metrics.pendingIds > 0 && <div className="admin-alert admin-alert--blue"><IdCard size={18} /><span><strong>{data.metrics.pendingIds} {data.metrics.pendingIds === 1 ? 'credencial nueva' : 'credenciales nuevas'} por revisar.</strong> Estos estudiantes ya usan la plataforma; verifica que la credencial sea real.</span><button className="text-link" onClick={() => onSectionChange('usuarios')}>Revisar <ArrowRight size={15} /></button></div>}
+        {data.metrics.pendingAccounts > 0 && <div className="admin-alert"><UserCheck size={18} /><span><strong>{data.metrics.pendingAccounts} {data.metrics.pendingAccounts === 1 ? 'cuenta espera' : 'cuentas esperan'} tu aprobación.</strong> Personal o docentes por validar, o estudiantes con más de {MAX_SEMESTERS} semestres.</span><button className="text-link" onClick={() => onSectionChange('usuarios')}>Revisar <ArrowRight size={15} /></button></div>}
         <div className="admin-metrics">
           <MetricCard label="Reportes por validar" value={data.metrics.pendingReports} trend={data.metrics.pendingReports ? 'Requieren tu atención' : 'Todo revisado'} icon={<FileSearch />} tone="gold" />
           <MetricCard label="Solicitudes abiertas" value={data.metrics.openClaims} trend="En revisión o por entregar" icon={<Clock3 />} tone="blue" />
@@ -195,21 +196,22 @@ function UsersSection({ users, categories }: { users: AdminData['users']; catego
       <FeedbackLine feedback={feedback} />
       <section className="records-panel admin-list-panel pending-accounts">
         <div className="admin-card-heading"><div><p className="eyebrow">CONTROL DE ACCESO</p><h2>Cuentas por aprobar</h2></div><span className="catalog-count">{pendingUsers.length} pendientes</span></div>
-        <p className="editor-hint">Los números de control que superan los {MAX_SEMESTERS} semestres en el semestre vigente no entran directo: revisa si la persona sigue inscrita antes de aprobarla. Así evitamos cuentas fantasma.</p>
-        {pendingUsers.length === 0 ? <p className="queue-empty">No hay cuentas esperando aprobación.</p> : <div className="records-table-wrap"><table className="records-table"><thead><tr><th>No. control</th><th>Nombre</th><th>Carrera</th><th>Semestre calculado</th><th>Registro</th><th>Acción</th></tr></thead><tbody>
-          {pendingUsers.map((user) => <tr key={user.id}><td className="record-id">{user.username}</td><td><strong>{user.name}</strong><small className="cell-sub">{user.email}</small></td><td>{user.program || '—'}</td><td><span className="status-chip status-review"><span />{semesterLabel(user.semester)}</span></td><td>{user.createdAt}</td><td className="cell-actions"><Button size="sm" disabled={pending} onClick={() => run(() => approveAccount(user.id))}><UserCheck data-icon="inline-start" /> Aprobar</Button><Button size="sm" variant="destructive" disabled={pending} onClick={() => run(() => deleteAccount(user.id))}><X data-icon="inline-start" /> Rechazar</Button></td></tr>)}
+        <p className="editor-hint">Aquí llegan las cuentas del personal y los docentes (revisa el documento que acredita su puesto) y las de estudiantes cuyo No. de control supera los {MAX_SEMESTERS} semestres (confirma que siguen inscritos). Así evitamos cuentas fantasma.</p>
+        {pendingUsers.length === 0 ? <p className="queue-empty">No hay cuentas esperando aprobación.</p> : <div className="records-table-wrap"><table className="records-table"><thead><tr><th>Tipo</th><th>Nombre</th><th>Carrera o puesto</th><th>Motivo</th><th>Documento</th><th>Acción</th></tr></thead><tbody>
+          {pendingUsers.map((user) => <Fragment key={user.id}><tr><td>{user.accountType === 'staff' ? <span className="status-chip status-identified"><span />Personal</span> : <span className="record-id">{user.username}</span>}</td><td><strong>{user.name}</strong><small className="cell-sub">{user.email}</small></td><td>{user.program || '—'}</td><td>{user.accountType === 'staff' ? 'Validar puesto' : <span className="status-chip status-review"><span />{semesterLabel(user.semester)} semestre</span>}</td><td><CredentialBadge status={user.idStatus} open={viewing === user.id} onView={user.idStatus === 'missing' ? undefined : () => setViewing(viewing === user.id ? null : user.id)} /></td><td className="cell-actions"><Button size="sm" disabled={pending || user.idStatus === 'missing'} title={user.idStatus === 'missing' ? 'Espera a que suba su documento' : undefined} onClick={() => run(() => approveAccount(user.id))}><UserCheck data-icon="inline-start" /> Aprobar</Button><Button size="sm" variant="destructive" disabled={pending} onClick={() => run(() => deleteAccount(user.id))}><X data-icon="inline-start" /> Rechazar</Button></td></tr>
+          {viewing === user.id && <tr className="record-detail-row"><td colSpan={6}><CredentialViewer user={user} pending={pending} onReview={(decision, note) => run(() => reviewIdDocument(user.id, decision, note), () => setViewing(null))} /></td></tr>}</Fragment>)}
         </tbody></table></div>}
       </section>
 
       <div className="admin-content-grid users-grid">
         <section className="records-panel admin-list-panel"><div className="admin-card-heading"><div><p className="eyebrow">ACCESO AL SISTEMA</p><h2>Usuarios registrados</h2></div><input className="admin-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar usuario" aria-label="Buscar usuario" /></div>
-          <div className="records-table-wrap"><table className="records-table"><thead><tr><th>No. control</th><th>Nombre</th><th>Carrera</th><th>Semestre</th><th>Rol</th><th>Credencial</th><th>Acciones</th></tr></thead><tbody>
+          <div className="records-table-wrap"><table className="records-table"><thead><tr><th>No. control</th><th>Nombre</th><th>Carrera o puesto</th><th>Semestre</th><th>Tipo</th><th>Documento</th><th>Acciones</th></tr></thead><tbody>
             {activeUsers.map((user) => <Fragment key={user.id}><tr>
-              <td className="record-id">{user.username}</td>
-              <td><strong>{user.name}</strong></td>
+              <td className="record-id">{user.username || '—'}</td>
+              <td><strong>{user.name}</strong>{user.accountType === 'staff' && <small className="cell-sub">{user.email}</small>}</td>
               <td>{user.program || '—'}</td>
-              <td>{user.role === 'admin' ? '—' : <span className={user.semester !== null && user.semester > MAX_SEMESTERS ? 'semester-warning' : ''}>{semesterLabel(user.semester)}</span>}</td>
-              <td>{user.role === 'admin' ? 'Administrador' : 'Estudiante'}</td>
+              <td>{user.role === 'admin' || user.accountType === 'staff' ? '—' : <span className={user.semester !== null && user.semester > MAX_SEMESTERS ? 'semester-warning' : ''}>{semesterLabel(user.semester)}</span>}</td>
+              <td>{user.role === 'admin' ? 'Administrador' : user.accountType === 'staff' ? 'Personal' : 'Estudiante'}</td>
               <td>{user.role === 'admin' ? '—' : <CredentialBadge status={user.idStatus} onView={user.idStatus === 'missing' ? undefined : () => setViewing(viewing === user.id ? null : user.id)} open={viewing === user.id} />}</td>
               <td className="cell-actions">
                 <button className="text-link" disabled={pending} onClick={() => run(() => setUserRole(user.id, user.role === 'admin' ? 'student' : 'admin'))}>{user.role === 'admin' ? 'Quitar admin' : 'Hacer admin'}</button>
@@ -384,11 +386,11 @@ function CredentialViewer({ user, pending, onReview }: { user: AdminData['users'
 
   return (
     <div className="credential-viewer">
-      <div className="credential-image">{image ? <a href={image} target="_blank" rel="noreferrer"><img src={image} alt={`Credencial de ${user.name}`} /></a> : <span>{error || 'Cargando credencial…'}</span>}</div>
+      <div className="credential-image">{image ? <DocumentPreview source={image} label={`Documento de ${user.name}`} /> : <span>{error || 'Cargando documento…'}</span>}</div>
       <div className="credential-info">
-        <p className="eyebrow">CREDENCIAL INSTITUCIONAL</p>
+        <p className="eyebrow">{user.accountType === 'staff' ? 'DOCUMENTO DEL PUESTO' : 'CREDENCIAL INSTITUCIONAL'}</p>
         <h3>{user.name}</h3>
-        <p className="editor-hint">Compara con los datos de la cuenta: No. de control <strong>{user.username}</strong>, carrera <strong>{user.program || '—'}</strong>, correo <strong>{user.email}</strong>.{user.idUploadedAt ? ` Subida: ${user.idUploadedAt}.` : ''}</p>
+        <p className="editor-hint">Compara con los datos de la cuenta: {user.accountType === 'staff' ? <>puesto <strong>{user.program || '—'}</strong></> : <>No. de control <strong>{user.username}</strong>, carrera <strong>{user.program || '—'}</strong></>}, correo <strong>{user.email}</strong>.{user.idUploadedAt ? ` Subido: ${user.idUploadedAt}.` : ''}</p>
         {user.idNote && <p className="editor-hint"><strong>Nota anterior:</strong> {user.idNote}</p>}
         <label className="form-label" htmlFor={`id-note-${user.id}`}>Comentario <small>Obligatorio si la rechazas.</small><textarea id={`id-note-${user.id}`} rows={2} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ej. La foto está borrosa y no se lee el No. de control." /></label>
         <div className="review-actions">

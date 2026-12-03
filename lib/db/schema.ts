@@ -13,6 +13,8 @@ export const user = pgTable('user', {
   program: text('program'),
   role: text('role').notNull().default('student'),
   status: text('status').notNull().default('active'),
+  accountType: text('accountType').notNull().default('student'),
+  termsAcceptedAt: timestamp('termsAcceptedAt', { withTimezone: true }),
 })
 
 export const session = pgTable('session', {

@@ -75,7 +75,7 @@ async function loadAdminData(): Promise<AdminData> {
       (SELECT count(*)::int FROM "items" WHERE "status" = 'available') AS "availableItems",
       (SELECT count(*)::int FROM "items" WHERE "status" = 'returned' AND date_trunc('month', "updatedAt") = date_trunc('month', now())) AS "returnedThisMonth",
       (SELECT count(*)::int FROM "user" WHERE "status" = 'pending') AS "pendingAccounts",
-      (SELECT count(*)::int FROM "id_documents" WHERE "status" = 'uploaded') AS "pendingIds"`),
+      (SELECT count(*)::int FROM "id_documents" d JOIN "user" u ON u."id" = d."userId" WHERE d."status" = 'uploaded' AND u."status" = 'active') AS "pendingIds"`),
     pool.query(`SELECT "createdAt" FROM "reports" WHERE "createdAt" > now() - interval '7 days'
       UNION ALL SELECT "createdAt" FROM "claims" WHERE "createdAt" > now() - interval '7 days'`),
     pool.query(`SELECT r.*, u."name" AS "student", u."username" FROM "reports" r JOIN "user" u ON u."id" = r."userId"
@@ -100,7 +100,7 @@ async function loadAdminData(): Promise<AdminData> {
     pool.query(`SELECT i.*, ru."name" AS "reportedBy" FROM "items" i
       LEFT JOIN "reports" r ON r."id" = i."reportId" LEFT JOIN "user" ru ON ru."id" = r."userId"
       WHERE i."status" IN ('available', 'in_claim') ORDER BY i."foundAt" DESC`),
-    pool.query(`SELECT u."id", u."username", u."name", u."email", u."program", u."role", u."status", u."createdAt",
+    pool.query(`SELECT u."id", u."username", u."name", u."email", u."program", u."role", u."status", u."accountType", u."createdAt",
         d."status" AS "idStatus", d."adminNote" AS "idNote", d."uploadedAt" AS "idUploadedAt"
       FROM "user" u LEFT JOIN "id_documents" d ON d."userId" = u."id"
       ORDER BY CASE WHEN u."status" = 'pending' THEN 0 WHEN d."status" = 'uploaded' THEN 1 ELSE 2 END, u."createdAt" DESC`),
@@ -234,11 +234,12 @@ async function loadAdminData(): Promise<AdminData> {
       program: row.program,
       role: row.role,
       status: row.status,
-      semester: row.role === 'admin' ? null : semesterFromControlNumber(row.username ?? '')?.semester ?? null,
+      semester: row.role === 'admin' || row.accountType === 'staff' ? null : semesterFromControlNumber(row.username ?? '')?.semester ?? null,
       createdAt: longDate(row.createdAt),
       idStatus: row.idStatus ?? 'missing',
       idNote: row.idNote ?? null,
       idUploadedAt: row.idUploadedAt ? friendlyDate(row.idUploadedAt) : null,
+      accountType: row.accountType ?? 'student',
     })),
   }
 }

@@ -30,3 +30,14 @@ export function controlNumberStatus(controlNumber: string, now = new Date()): 'a
   if (!info) return 'invalid'
   return info.semester > MAX_SEMESTERS ? 'pending' : 'active'
 }
+
+// Puestos del personal que puede registrarse con su correo institucional
+export const staffPositions = ['Docente', 'Personal administrativo', 'Jefatura de departamento']
+
+// Correo del personal: nombre.apellido@pachuca.tecnm.mx (letras y puntos, sin números)
+export function isStaffEmail(email: string) {
+  return /^[a-záéíóúñ]+(\.[a-záéíóúñ]+)+@pachuca\.tecnm\.mx$/i.test(email.trim())
+}
+
+// Tiempo sin actividad antes de cerrar la sesión (términos y condiciones, punto 2)
+export const INACTIVITY_MINUTES = 15

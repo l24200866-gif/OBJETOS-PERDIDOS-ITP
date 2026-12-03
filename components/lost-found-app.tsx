@@ -12,6 +12,7 @@ import { HelpView } from '@/components/help-view'
 import { RecordsView } from '@/components/records-view'
 import { ConfirmationView, ReportForm } from '@/components/report-form'
 import { markNotificationsRead } from '@/app/actions'
+import { INACTIVITY_MINUTES } from '@/lib/campus'
 import type { AppData, AppUser } from '@/lib/app-types'
 
 type Role = 'student' | 'admin'
@@ -107,6 +108,26 @@ export function LostFoundApp({ user, data }: { user: AppUser; data: AppData }) {
     router.replace('/sign-in')
     router.refresh()
   }
+
+  // Cierra la sesión después de 15 minutos sin actividad (términos y condiciones, punto 2)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const reset = () => {
+      clearTimeout(timer)
+      timer = setTimeout(async () => {
+        await authClient.signOut()
+        router.replace('/sign-in?motivo=inactividad')
+        router.refresh()
+      }, INACTIVITY_MINUTES * 60 * 1000)
+    }
+    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'] as const
+    events.forEach((name) => window.addEventListener(name, reset, { passive: true }))
+    reset()
+    return () => {
+      clearTimeout(timer)
+      events.forEach((name) => window.removeEventListener(name, reset))
+    }
+  }, [router])
 
   function finishFlow(kind: 'report' | 'request', reference: string) {
     setNewReference(reference)

@@ -7,6 +7,9 @@ export type AppUser = {
   username: string
   program: string | null
   role: 'student' | 'admin'
+  accountType: 'student' | 'staff'
+  status: 'active' | 'pending'
+  termsAccepted: boolean
 }
 
 export type CatalogItem = FoundItem & { itemId: number; status: string }
@@ -103,6 +106,7 @@ export type AdminUserRow = {
   idStatus: string
   idNote: string | null
   idUploadedAt: string | null
+  accountType: string
 }
 
 export type AdminData = {

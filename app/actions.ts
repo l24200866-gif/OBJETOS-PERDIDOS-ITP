@@ -16,15 +16,27 @@ export async function getCurrentUser(): Promise<AppUser | null> {
   await ensureDatabase()
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session?.user) return null
-  const { rows } = await pool.query('SELECT "id", "name", "email", "username", "program", "role", "status" FROM "user" WHERE "id" = $1', [session.user.id])
-  if (!rows[0] || rows[0].status !== 'active') return null
-  const { status, ...user } = rows[0]
-  return { ...user, username: user.username ?? '', role: user.role === 'admin' ? 'admin' : 'student' }
+  const { rows } = await pool.query('SELECT "id", "name", "email", "username", "program", "role", "status", "accountType", "termsAcceptedAt" FROM "user" WHERE "id" = $1', [session.user.id])
+  const row = rows[0]
+  if (!row || (row.status !== 'active' && row.status !== 'pending')) return null
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    username: row.username ?? '',
+    program: row.program,
+    role: row.role === 'admin' ? 'admin' : 'student',
+    accountType: row.accountType === 'staff' ? 'staff' : 'student',
+    status: row.status,
+    termsAccepted: row.role === 'admin' || Boolean(row.termsAcceptedAt),
+  }
 }
 
-async function requireUser() {
+// Las cuentas pendientes solo pueden subir su documento y aceptar los términos
+async function requireUser(options: { allowPending?: boolean } = {}) {
   const user = await getCurrentUser()
   if (!user) throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.')
+  if (user.status !== 'active' && !options.allowPending) throw new Error('Tu cuenta todavía está en revisión por la administración.')
   return user
 }
 
@@ -344,6 +356,7 @@ export async function approveAccount(userId: string): Promise<ActionResult> {
     const result = await pool.query(`UPDATE "user" SET "status" = 'active', "updatedAt" = now() WHERE "id" = $1 AND "status" = 'pending' RETURNING "name"`, [userId])
     if (!result.rowCount) return { ok: false, error: 'La cuenta ya no está pendiente.' }
     await notify(userId, 'Cuenta aprobada', 'El administrador aprobó tu cuenta. ¡Bienvenido al sistema de Objetos Perdidos ITP!')
+    await pool.query(`UPDATE "id_documents" SET "status" = 'verified', "reviewedAt" = now() WHERE "userId" = $1 AND "status" = 'uploaded'`, [userId])
     revalidatePath('/')
     return { ok: true, message: `La cuenta de ${result.rows[0].name} fue aprobada. Ya puede iniciar sesión.` }
   } catch (error) {
@@ -369,13 +382,14 @@ export async function deleteAccount(userId: string): Promise<ActionResult> {
 
 // ---------- Credencial institucional ----------
 
-const MAX_ID_IMAGE_LENGTH = 2_500_000
+const MAX_ID_IMAGE_LENGTH = 2_600_000
 
 export async function uploadIdDocument(image: string): Promise<ActionResult> {
   try {
-    const user = await requireUser()
-    if (typeof image !== 'string' || !image.startsWith('data:image/') || image.length > MAX_ID_IMAGE_LENGTH) {
-      return { ok: false, error: 'Sube una foto clara de tu credencial en formato JPG o PNG.' }
+    const user = await requireUser({ allowPending: true })
+    const validType = typeof image === 'string' && (image.startsWith('data:image/') || image.startsWith('data:application/pdf'))
+    if (!validType || image.length > MAX_ID_IMAGE_LENGTH) {
+      return { ok: false, error: 'Sube una foto clara (JPG o PNG) o un PDF de máximo 1.8 MB.' }
     }
     await pool.query(
       `INSERT INTO "id_documents" ("userId", "image", "status", "uploadedAt") VALUES ($1, $2, 'uploaded', now())
@@ -595,5 +609,31 @@ export async function confirmReceived(conversationId: number): Promise<ActionRes
     return { ok: true, message: '¡Listo! La entrega quedó registrada.' }
   } catch (error) {
     return failure(error)
+  }
+}
+
+// ---------- Términos y documento propio ----------
+
+export async function acceptTerms(): Promise<ActionResult> {
+  try {
+    const user = await requireUser({ allowPending: true })
+    await pool.query('UPDATE "user" SET "termsAcceptedAt" = now(), "updatedAt" = now() WHERE "id" = $1', [user.id])
+    revalidatePath('/')
+    return { ok: true }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+// El usuario puede ver el documento que subió para su verificación
+export async function getMyIdDocument(): Promise<{ ok: true; image: string; status: string; note: string | null; uploadedAt: string } | { ok: false; error: string }> {
+  try {
+    const user = await requireUser({ allowPending: true })
+    const { rows } = await pool.query('SELECT "image", "status", "adminNote", "uploadedAt" FROM "id_documents" WHERE "userId" = $1', [user.id])
+    if (!rows[0]) return { ok: false, error: 'Todavía no has subido tu documento.' }
+    const uploadedAt = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(rows[0].uploadedAt)).replace('.', '')
+    return { ok: true, image: rows[0].image, status: rows[0].status, note: rows[0].adminNote, uploadedAt }
+  } catch (error) {
+    return failure(error) as { ok: false; error: string }
   }
 }

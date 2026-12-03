@@ -2,7 +2,7 @@ import { betterAuth } from 'better-auth'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { username } from 'better-auth/plugins'
 import { pool } from '@/lib/db'
-import { controlNumberStatus, MAX_SEMESTERS } from '@/lib/campus'
+import { controlNumberStatus, isStaffEmail, staffPositions } from '@/lib/campus'
 
 const allowedPrograms = new Set([
   'Ing. en TIC',
@@ -45,6 +45,17 @@ export const auth = betterAuth({
         input: false,
         defaultValue: 'active',
       },
+      accountType: {
+        type: 'string',
+        required: false,
+        input: true,
+        defaultValue: 'student',
+      },
+      termsAcceptedAt: {
+        type: 'date',
+        required: false,
+        input: false,
+      },
     },
   },
   plugins: [
@@ -59,6 +70,34 @@ export const auth = betterAuth({
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== '/sign-up/email') return
+
+      const accountType = ctx.body?.accountType ?? 'student'
+      if (accountType !== 'student' && accountType !== 'staff') {
+        throw new APIError('BAD_REQUEST', { message: 'Tipo de cuenta no válido.' })
+      }
+
+      const email = typeof ctx.body?.email === 'string' ? ctx.body.email.trim() : ''
+      if (!/^[^\s@]+@pachuca\.tecnm\.mx$/i.test(email)) {
+        throw new APIError('BAD_REQUEST', {
+          message: 'Regístrate con tu correo institucional @pachuca.tecnm.mx.',
+        })
+      }
+
+      // Personal administrativo y docentes: correo nombre.apellido@pachuca.tecnm.mx, sin No.Control
+      if (accountType === 'staff') {
+        if (ctx.body?.username) {
+          throw new APIError('BAD_REQUEST', { message: 'El personal se registra solo con su correo institucional.' })
+        }
+        if (!isStaffEmail(email)) {
+          throw new APIError('BAD_REQUEST', {
+            message: 'El correo del personal debe tener la forma nombre.apellido@pachuca.tecnm.mx (sin números).',
+          })
+        }
+        if (typeof ctx.body?.program !== 'string' || !staffPositions.includes(ctx.body.program)) {
+          throw new APIError('BAD_REQUEST', { message: 'Selecciona tu puesto.' })
+        }
+        return
+      }
 
       const username = ctx.body?.username
       if (typeof username !== 'string' || !/^\d{8}$/.test(username)) {
@@ -77,13 +116,6 @@ export const auth = betterAuth({
       if (typeof program !== 'string' || !allowedPrograms.has(program)) {
         throw new APIError('BAD_REQUEST', {
           message: 'Selecciona una carrera válida.',
-        })
-      }
-
-      const email = ctx.body?.email
-      if (typeof email !== 'string' || !/^[^\s@]+@pachuca\.tecnm\.mx$/i.test(email.trim())) {
-        throw new APIError('BAD_REQUEST', {
-          message: 'Regístrate con tu correo institucional @pachuca.tecnm.mx.',
         })
       }
     }),
@@ -114,26 +146,24 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        // Si el No.Control supera los semestres permitidos, la cuenta queda pendiente de aprobación
+        // El personal siempre queda pendiente hasta que el administrador revise su documento.
+        // Los estudiantes que superan los semestres permitidos también quedan pendientes.
+        // Registrarse implica aceptar los términos y condiciones (la casilla es obligatoria).
         before: async (user) => {
-          const controlNumber = String((user as { username?: string }).username ?? '')
-          const status = controlNumberStatus(controlNumber) === 'pending' ? 'pending' : 'active'
-          return { data: { ...user, status } }
+          const data = user as { username?: string; accountType?: string }
+          const status = data.accountType === 'staff' || controlNumberStatus(String(data.username ?? '')) === 'pending' ? 'pending' : 'active'
+          return { data: { ...user, status, termsAcceptedAt: new Date() } }
         },
       },
     },
     session: {
       create: {
-        // Solo las cuentas activas pueden iniciar sesión
+        // Las cuentas pendientes sí pueden entrar, pero solo a la pantalla de verificación.
+        // Las cuentas desactivadas no pueden iniciar sesión.
         before: async (session) => {
           const { rows } = await pool.query('SELECT "status" FROM "user" WHERE "id" = $1', [session.userId])
           const status = rows[0]?.status ?? 'active'
-          if (status === 'pending') {
-            throw new APIError('FORBIDDEN', {
-              message: `Tu cuenta quedó pendiente de aprobación porque tu No.Control supera los ${MAX_SEMESTERS} semestres. El administrador la revisará pronto.`,
-            })
-          }
-          if (status !== 'active') {
+          if (status !== 'active' && status !== 'pending') {
             throw new APIError('FORBIDDEN', { message: 'Tu cuenta fue desactivada. Acude al Departamento de Sistemas.' })
           }
         },

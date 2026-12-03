@@ -18,10 +18,14 @@ CREATE TABLE IF NOT EXISTS "user" (
   "displayUsername" text,
   "program" text,
   "role" text NOT NULL DEFAULT 'student',
-  "status" text NOT NULL DEFAULT 'active'
+  "status" text NOT NULL DEFAULT 'active',
+  "accountType" text NOT NULL DEFAULT 'student',
+  "termsAcceptedAt" timestamptz
 );
 ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "role" text NOT NULL DEFAULT 'student';
 ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "status" text NOT NULL DEFAULT 'active';
+ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "accountType" text NOT NULL DEFAULT 'student';
+ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "termsAcceptedAt" timestamptz;
 
 CREATE TABLE IF NOT EXISTS "session" (
   "id" text PRIMARY KEY,
