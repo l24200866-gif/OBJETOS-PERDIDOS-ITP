@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Archive, ArrowRight, Bell, BellDot, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, FileSearch, Home, LogOut, Menu, PackageSearch, Plus, Search, ShieldCheck, Users, X } from 'lucide-react'
+import { Archive, ArrowRight, Bell, BellDot, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, FileSearch, Home, LogOut, Menu, MessageCircle, PackageSearch, Plus, Search, ShieldCheck, Users, X } from 'lucide-react'
+import { MessagesView } from '@/components/messages-view'
 import { AdminView } from '@/components/admin-view'
 import { authClient } from '@/lib/auth-client'
 import { CatalogView, ObjectDetailView, RecoveryRequestView } from '@/components/catalog-view'
@@ -14,13 +15,14 @@ import { markNotificationsRead } from '@/app/actions'
 import type { AppData, AppUser } from '@/lib/app-types'
 
 type Role = 'student' | 'admin'
-type View = 'inicio' | 'buscar' | 'detalle' | 'solicitar' | 'reportar' | 'mis-reportes' | 'ayuda' | 'admin' | 'confirmacion'
+type View = 'inicio' | 'buscar' | 'detalle' | 'solicitar' | 'reportar' | 'mis-reportes' | 'mensajes' | 'ayuda' | 'admin' | 'confirmacion'
 
 const studentNavigation = [
   { id: 'inicio', label: 'Inicio', icon: Home },
   { id: 'buscar', label: 'Buscar objetos', icon: PackageSearch },
   { id: 'reportar', label: 'Reportar objeto', icon: Plus },
   { id: 'mis-reportes', label: 'Mis reportes', icon: ClipboardList },
+  { id: 'mensajes', label: 'Mensajes', icon: MessageCircle },
   { id: 'ayuda', label: 'Ayuda y cuenta', icon: CircleHelp },
 ]
 const adminNavigation = [
@@ -28,6 +30,7 @@ const adminNavigation = [
   { id: 'validar', label: 'Validar reportes', icon: FileSearch },
   { id: 'solicitudes', label: 'Solicitudes', icon: ClipboardList },
   { id: 'publicados', label: 'Objetos publicados', icon: PackageSearch },
+  { id: 'mensajes', label: 'Mensajes', icon: MessageCircle },
   { id: 'archivados', label: 'Casos archivados', icon: Archive },
   { id: 'usuarios', label: 'Usuarios y categorías', icon: Users },
 ]
@@ -36,11 +39,12 @@ const adminViewSections: Record<string, string> = {
   'admin-validar': 'validar',
   'admin-solicitudes': 'solicitudes',
   'admin-publicados': 'publicados',
+  'admin-mensajes': 'mensajes',
   'admin-archivados': 'archivados',
   'admin-usuarios': 'usuarios',
 }
 const adminViews: Record<string, View> = {
-  panel: 'admin', validar: 'admin', solicitudes: 'admin', publicados: 'admin', archivados: 'admin', usuarios: 'admin',
+  panel: 'admin', validar: 'admin', solicitudes: 'admin', publicados: 'admin', mensajes: 'admin', archivados: 'admin', usuarios: 'admin',
 }
 
 export function LostFoundApp({ user, data }: { user: AppUser; data: AppData }) {
@@ -59,6 +63,7 @@ export function LostFoundApp({ user, data }: { user: AppUser; data: AppData }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const selectedItem = data.items.find((item) => item.id === selectedItemId) || data.items[0]
   const unreadCount = data.notifications.filter((notification) => !notification.read).length
+  const unreadMessages = data.conversations.reduce((total, conversation) => total + conversation.unread, 0)
 
   useEffect(() => {
     function focusGlobalSearch(event: KeyboardEvent) {
@@ -129,6 +134,7 @@ export function LostFoundApp({ user, data }: { user: AppUser; data: AppData }) {
     if (activeView === 'reportar') return <ReportForm categories={data.categories.map((category) => category.name)} onCancel={() => navigate(role === 'admin' ? 'admin' : 'inicio')} onComplete={(reference) => finishFlow('report', reference)} />
     if (activeView === 'mis-reportes') return <RecordsView records={data.records} />
     if (activeView === 'ayuda') return <HelpView user={user} onNavigate={navigate} onSignOut={() => void handleSignOut()} />
+    if (activeView === 'mensajes' || (activeView === 'admin' && adminSection === 'mensajes')) return <MessagesView conversations={data.conversations} isAdmin={role === 'admin'} />
     if (activeView === 'admin' && data.admin) return <AdminView data={data.admin} categories={data.categories} section={adminSection} onSectionChange={(section) => { setAdminSection(section); setActiveView(adminViews[section] || 'admin') }} />
     if (activeView === 'confirmacion') return <ConfirmationView kind={confirmationKind} reference={newReference} onNavigate={navigate} />
     return <DashboardView items={data.items} returnedCount={data.returnedCount} onNavigate={navigate} onSelectItem={selectItem} />
@@ -148,7 +154,7 @@ export function LostFoundApp({ user, data }: { user: AppUser; data: AppData }) {
           const Icon = item.icon
           const isActive = role === 'admin' ? activeView === 'admin' && activeNavId === item.id : activeView === item.id || (item.id === 'buscar' && activeView === 'detalle') || (item.id === 'mis-reportes' && activeView === 'solicitar')
           const target = role === 'admin' ? `admin-${item.id}` : item.id
-          return <button key={item.id} className={`nav-link ${isActive ? 'is-active' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => navigate(target)}><Icon size={18} strokeWidth={isActive ? 2 : 1.8} /><span>{item.label}</span>{isActive && <span className="nav-active-mark" />}</button>
+          return <button key={item.id} className={`nav-link ${isActive ? 'is-active' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => navigate(target)}><Icon size={18} strokeWidth={isActive ? 2 : 1.8} /><span>{item.label}</span>{item.id === 'mensajes' && unreadMessages > 0 && <span className="nav-badge">{unreadMessages}</span>}{isActive && <span className="nav-active-mark" />}</button>
         })}</nav>
         <div className="sidebar-bottom"><div className="sidebar-reminder"><span className="reminder-icon"><ShieldCheck size={16} /></span><strong>Un campus más consciente</strong><p>Ayuda a que cada objeto vuelva a donde pertenece.</p></div><div className="sidebar-user"><span className="user-avatar">{initials}</span><span><strong>{user.name}</strong><small>{role === 'admin' ? 'Administrador' : user.program || 'Estudiante'} · {user.username}</small></span><button aria-label="Opciones de cuenta" onClick={() => setProfileOpen(!profileOpen)}><MoreIcon /></button></div></div>
       </aside>

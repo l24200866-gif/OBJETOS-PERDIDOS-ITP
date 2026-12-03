@@ -122,6 +122,7 @@ export type AppData = {
   returnedCount: number
   records: StudentRecord[]
   notifications: AppNotification[]
+  conversations: ConversationSummary[]
   admin: AdminData | null
 }
 
@@ -136,4 +137,28 @@ export const claimStatusLabels: Record<string, string> = {
   approved: 'Aprobada',
   rejected: 'Rechazada',
   delivered: 'Entregado',
+}
+
+export type ChatMessage = { id: number; body: string; author: string | null; mine: boolean; system: boolean; isAdmin: boolean; time: string }
+export type ChatDetail = {
+  id: number
+  title: string
+  kind: string
+  status: string
+  myRole: string | null
+  claimStatus: string | null
+  itemFolio: string | null
+  members: string[]
+  messages: ChatMessage[]
+}
+
+
+export type ConversationSummary = {
+  id: number
+  title: string
+  kind: string
+  status: string
+  lastMessage: string
+  lastAt: string
+  unread: number
 }

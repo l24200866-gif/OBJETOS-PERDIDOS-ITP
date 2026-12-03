@@ -246,13 +246,24 @@ async function loadAdminData(): Promise<AdminData> {
 export async function loadAppData(user: AppUser): Promise<AppData> {
   await ensureDatabase()
 
-  const [items, categories, returned, reports, claims, notifications] = await Promise.all([
+  const [items, categories, returned, reports, claims, notifications, conversations] = await Promise.all([
     pool.query(`SELECT * FROM "items" WHERE "status" = 'available' ORDER BY "foundAt" DESC`),
     pool.query(`SELECT "id", "name" FROM "categories" ORDER BY "name"`),
     pool.query(`SELECT count(*)::int AS total FROM "items" WHERE "status" = 'returned'`),
     pool.query(`SELECT * FROM "reports" WHERE "userId" = $1 ORDER BY "createdAt" DESC`, [user.id]),
     pool.query(`SELECT c.*, i."name" AS "item" FROM "claims" c JOIN "items" i ON i."id" = c."itemId" WHERE c."userId" = $1 ORDER BY c."createdAt" DESC`, [user.id]),
     pool.query(`SELECT * FROM "notifications" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 20`, [user.id]),
+    // Conversaciones: el estudiante ve las suyas; la administración ve todas
+    pool.query(`SELECT c."id", c."title", c."kind", c."status", c."updatedAt",
+        (SELECT "body" FROM "messages" WHERE "conversationId" = c."id" ORDER BY "createdAt" DESC, "id" DESC LIMIT 1) AS "lastMessage",
+        (SELECT count(*)::int FROM "messages" msg WHERE msg."conversationId" = c."id" AND (msg."userId" IS DISTINCT FROM $1)
+          AND msg."createdAt" > COALESCE(me."lastReadAt", 'epoch'::timestamptz)
+          AND ($2 = false OR me."userId" IS NOT NULL OR c."kind" = 'support')
+          AND (msg."userId" IS NOT NULL OR me."userId" IS NOT NULL)) AS "unread"
+      FROM "conversations" c
+      LEFT JOIN "conversation_members" me ON me."conversationId" = c."id" AND me."userId" = $1
+      WHERE $2 = true OR me."userId" IS NOT NULL
+      ORDER BY c."updatedAt" DESC LIMIT 100`, [user.id, user.role === 'admin']),
   ])
 
   const records = [
@@ -287,6 +298,15 @@ export async function loadAppData(user: AppUser): Promise<AppData> {
       message: row.message,
       read: row.read,
       time: friendlyDate(row.createdAt),
+    })),
+    conversations: conversations.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      kind: row.kind,
+      status: row.status,
+      lastMessage: row.lastMessage ?? '',
+      lastAt: friendlyDate(row.updatedAt),
+      unread: row.unread,
     })),
     admin: user.role === 'admin' ? await loadAdminData() : null,
   }

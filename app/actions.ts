@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { ensureDatabase } from '@/lib/db/setup'
-import type { AppUser } from '@/lib/app-types'
+import type { AppUser, ChatDetail } from '@/lib/app-types'
 import { campusLocations } from '@/lib/campus'
 
 type ActionResult = { ok: true; folio?: string; message?: string } | { ok: false; error: string }
@@ -201,14 +201,17 @@ export async function reviewClaim(claimId: number, decision: 'approve' | 'reject
 
     if (decision === 'approve') {
       await pool.query(`UPDATE "claims" SET "status" = 'approved', "adminComment" = $2, "updatedAt" = now() WHERE "id" = $1`, [claimId, note])
-      await notify(claim.userId, 'Solicitud aprobada', `Tu solicitud ${claim.folio} fue aprobada. Pasa por "${claim.item}" al Departamento de Sistemas con tu credencial.${note ? ` Nota: ${note}` : ''}`)
+      const finderId = await openDeliveryConversation(claim, note)
+      await notify(claim.userId, 'Solicitud aprobada', `Tu solicitud ${claim.folio} fue aprobada. En "Mensajes" ya tienes un chat para acordar la entrega de "${claim.item}"${finderId ? ' con quien lo encontró' : ' con la administración'}.${note ? ` Nota: ${note}` : ''}`)
+      if (finderId) await notify(finderId, 'Entrega por coordinar', `El dueño de "${claim.item}" fue verificado. En "Mensajes" pueden acordar cuándo y dónde entregarlo.`)
       revalidatePath('/')
-      return { ok: true, message: `La solicitud ${claim.folio} fue aprobada. El estudiante ya puede recoger el objeto.` }
+      return { ok: true, message: `La solicitud ${claim.folio} fue aprobada y se abrió un chat de entrega.` }
     }
 
     await pool.query(`UPDATE "claims" SET "status" = 'delivered', "adminComment" = COALESCE($2, "adminComment"), "updatedAt" = now() WHERE "id" = $1`, [claimId, note])
     await pool.query(`UPDATE "items" SET "status" = 'returned', "updatedAt" = now() WHERE "id" = $1`, [claim.itemId])
     await notify(claim.userId, 'Objeto entregado', `"${claim.item}" quedó registrado como entregado. ¡Qué bueno que volvió contigo!`)
+    await closeDeliveryConversation(claimId, 'La administración registró la entrega del objeto. ¡Caso cerrado!')
     revalidatePath('/')
     return { ok: true, message: `"${claim.item}" se marcó como entregado.` }
   } catch (error) {
@@ -414,6 +417,182 @@ export async function reviewIdDocument(userId: string, decision: 'verified' | 'r
     )
     revalidatePath('/')
     return { ok: true, message: decision === 'verified' ? 'La credencial quedó verificada.' : 'La credencial se rechazó; el estudiante deberá subirla de nuevo.' }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+// ---------- Mensajes ----------
+
+const MAX_MESSAGE_LENGTH = 1000
+
+async function systemMessage(conversationId: number, body: string) {
+  await pool.query('INSERT INTO "messages" ("conversationId", "userId", "body") VALUES ($1, NULL, $2)', [conversationId, body])
+  await pool.query('UPDATE "conversations" SET "updatedAt" = now() WHERE "id" = $1', [conversationId])
+}
+
+// Abre el chat de entrega entre el dueño y quien encontró el objeto (si lo reportó un estudiante)
+async function openDeliveryConversation(claim: { id: number; itemId: number; userId: string; item: string }, note: string | null) {
+  const { rows } = await pool.query(
+    `SELECT r."userId" AS "finderId" FROM "items" i LEFT JOIN "reports" r ON r."id" = i."reportId" WHERE i."id" = $1`,
+    [claim.itemId],
+  )
+  const finderId: string | null = rows[0]?.finderId && rows[0].finderId !== claim.userId ? rows[0].finderId : null
+  const created = await pool.query(
+    `INSERT INTO "conversations" ("kind", "title", "itemId", "claimId") VALUES ('delivery', $1, $2, $3)
+     ON CONFLICT ("claimId") DO UPDATE SET "status" = 'open', "updatedAt" = now() RETURNING "id"`,
+    [`Entrega de ${claim.item}`, claim.itemId, claim.id],
+  )
+  const conversationId = created.rows[0].id
+  await pool.query(`INSERT INTO "conversation_members" ("conversationId", "userId", "role", "lastReadAt") VALUES ($1, $2, 'owner', now() - interval '1 second') ON CONFLICT DO NOTHING`, [conversationId, claim.userId])
+  if (finderId) await pool.query(`INSERT INTO "conversation_members" ("conversationId", "userId", "role", "lastReadAt") VALUES ($1, $2, 'finder', now() - interval '1 second') ON CONFLICT DO NOTHING`, [conversationId, finderId])
+  await systemMessage(
+    conversationId,
+    finderId
+      ? `La administración verificó al dueño de "${claim.item}". Acuerden aquí un lugar dentro del campus y una hora para la entrega. Cuando el dueño lo reciba, debe presionar "Ya lo recibí".${note ? ` Nota de la administración: ${note}` : ''}`
+      : `La administración verificó tu solicitud. "${claim.item}" está bajo resguardo de la administración: escribe aquí para acordar cuándo pasar por él.${note ? ` Nota: ${note}` : ''}`,
+  )
+  return finderId
+}
+
+async function closeDeliveryConversation(claimId: number, body: string) {
+  const { rows } = await pool.query(`UPDATE "conversations" SET "status" = 'closed' WHERE "claimId" = $1 RETURNING "id"`, [claimId])
+  if (rows[0]) await systemMessage(rows[0].id, body)
+}
+
+async function canAccessConversation(conversationId: number, user: AppUser) {
+  if (user.role === 'admin') return true
+  const { rowCount } = await pool.query('SELECT 1 FROM "conversation_members" WHERE "conversationId" = $1 AND "userId" = $2', [conversationId, user.id])
+  return Boolean(rowCount)
+}
+
+export async function getConversation(conversationId: number): Promise<{ ok: true; chat: ChatDetail } | { ok: false; error: string }> {
+  try {
+    const user = await requireUser()
+    if (!(await canAccessConversation(conversationId, user))) return { ok: false, error: 'No tienes acceso a esta conversación.' }
+    const [conversation, members, messages] = await Promise.all([
+      pool.query(`SELECT c.*, cl."status" AS "claimStatus", i."folio" AS "itemFolio" FROM "conversations" c
+        LEFT JOIN "claims" cl ON cl."id" = c."claimId" LEFT JOIN "items" i ON i."id" = c."itemId" WHERE c."id" = $1`, [conversationId]),
+      pool.query(`SELECT m."userId", m."role", u."name", u."role" AS "userRole" FROM "conversation_members" m JOIN "user" u ON u."id" = m."userId" WHERE m."conversationId" = $1`, [conversationId]),
+      pool.query(`SELECT msg."id", msg."body", msg."userId", msg."createdAt", u."name", u."role" AS "userRole" FROM "messages" msg
+        LEFT JOIN "user" u ON u."id" = msg."userId" WHERE msg."conversationId" = $1 ORDER BY msg."createdAt" ASC, msg."id" ASC LIMIT 300`, [conversationId]),
+    ])
+    const info = conversation.rows[0]
+    if (!info) return { ok: false, error: 'La conversación ya no existe.' }
+    await pool.query('UPDATE "conversation_members" SET "lastReadAt" = now() WHERE "conversationId" = $1 AND "userId" = $2', [conversationId, user.id])
+    const roleNames: Record<string, string> = { owner: 'dueño', finder: 'quien lo encontró', admin: 'administración', student: 'estudiante' }
+    const time = (value: Date) => new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)).replace('.', '')
+    return {
+      ok: true,
+      chat: {
+        id: info.id,
+        title: info.title,
+        kind: info.kind,
+        status: info.status,
+        myRole: members.rows.find((member) => member.userId === user.id)?.role ?? (user.role === 'admin' ? 'admin' : null),
+        claimStatus: info.claimStatus,
+        itemFolio: info.itemFolio,
+        members: members.rows.map((member) => `${member.name} (${member.userRole === 'admin' ? 'administración' : roleNames[member.role] ?? 'estudiante'})`),
+        messages: messages.rows.map((row) => ({
+          id: row.id,
+          body: row.body,
+          author: row.userId ? (row.userRole === 'admin' ? `${row.name} · Administración` : row.name) : null,
+          mine: row.userId === user.id,
+          system: !row.userId,
+          isAdmin: row.userRole === 'admin',
+          time: time(row.createdAt),
+        })),
+      },
+    }
+  } catch (error) {
+    return failure(error) as { ok: false; error: string }
+  }
+}
+
+export async function sendMessage(conversationId: number, body: string): Promise<ActionResult> {
+  try {
+    const user = await requireUser()
+    const text = body?.trim()
+    if (!text) return { ok: false, error: 'Escribe un mensaje.' }
+    if (text.length > MAX_MESSAGE_LENGTH) return { ok: false, error: `El mensaje es muy largo (máximo ${MAX_MESSAGE_LENGTH} caracteres).` }
+    if (!(await canAccessConversation(conversationId, user))) return { ok: false, error: 'No tienes acceso a esta conversación.' }
+    const { rows } = await pool.query('SELECT "status" FROM "conversations" WHERE "id" = $1', [conversationId])
+    if (!rows[0]) return { ok: false, error: 'La conversación ya no existe.' }
+    if (rows[0].status === 'closed') return { ok: false, error: 'Esta conversación ya está cerrada.' }
+    if (user.role === 'admin') {
+      await pool.query(`INSERT INTO "conversation_members" ("conversationId", "userId", "role") VALUES ($1, $2, 'admin') ON CONFLICT DO NOTHING`, [conversationId, user.id])
+    }
+    await pool.query('INSERT INTO "messages" ("conversationId", "userId", "body") VALUES ($1, $2, $3)', [conversationId, user.id, text])
+    await pool.query('UPDATE "conversations" SET "updatedAt" = now() WHERE "id" = $1', [conversationId])
+    await pool.query('UPDATE "conversation_members" SET "lastReadAt" = now() WHERE "conversationId" = $1 AND "userId" = $2', [conversationId, user.id])
+    return { ok: true }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+// El estudiante abre (o retoma) su conversación con la administración
+export async function startSupportConversation(): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
+  try {
+    const user = await requireUser()
+    if (user.role === 'admin') return { ok: false, error: 'La administración responde desde las conversaciones de los estudiantes.' }
+    const existing = await pool.query(
+      `SELECT c."id" FROM "conversations" c JOIN "conversation_members" m ON m."conversationId" = c."id"
+       WHERE c."kind" = 'support' AND m."userId" = $1 ORDER BY c."createdAt" DESC LIMIT 1`,
+      [user.id],
+    )
+    if (existing.rows[0]) {
+      await pool.query(`UPDATE "conversations" SET "status" = 'open' WHERE "id" = $1`, [existing.rows[0].id])
+      return { ok: true, id: existing.rows[0].id }
+    }
+    const created = await pool.query(`INSERT INTO "conversations" ("kind", "title") VALUES ('support', $1) RETURNING "id"`, [`Ayuda · ${user.name}`])
+    const id = created.rows[0].id
+    await pool.query(`INSERT INTO "conversation_members" ("conversationId", "userId", "role") VALUES ($1, $2, 'student')`, [id, user.id])
+    await systemMessage(id, 'Escribe tu duda para la administración: un reporte, una entrega o un problema con tu cuenta. Te responderán por este medio.')
+    revalidatePath('/')
+    return { ok: true, id }
+  } catch (error) {
+    return failure(error) as { ok: false; error: string }
+  }
+}
+
+// Avisos dentro del chat de entrega
+export async function markHandedOver(conversationId: number): Promise<ActionResult> {
+  try {
+    const user = await requireUser()
+    const { rows } = await pool.query(
+      `SELECT c."id", c."status", m."role" FROM "conversations" c JOIN "conversation_members" m ON m."conversationId" = c."id" AND m."userId" = $2 WHERE c."id" = $1 AND c."kind" = 'delivery'`,
+      [conversationId, user.id],
+    )
+    if (!rows[0] || rows[0].role !== 'finder') return { ok: false, error: 'Solo quien encontró el objeto puede avisar que lo entregó.' }
+    if (rows[0].status === 'closed') return { ok: false, error: 'Esta entrega ya está cerrada.' }
+    await systemMessage(conversationId, `${user.name} indica que ya entregó el objeto. Dueño: cuando lo tengas contigo, presiona "Ya lo recibí" para cerrar el caso.`)
+    return { ok: true, message: 'Se avisó al dueño. El caso se cerrará cuando confirme que lo recibió.' }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+export async function confirmReceived(conversationId: number): Promise<ActionResult> {
+  try {
+    const user = await requireUser()
+    const { rows } = await pool.query(
+      `SELECT c."id", c."claimId", c."status", m."role", cl."status" AS "claimStatus", cl."itemId", i."name" AS "item"
+       FROM "conversations" c JOIN "conversation_members" m ON m."conversationId" = c."id" AND m."userId" = $2
+       JOIN "claims" cl ON cl."id" = c."claimId" JOIN "items" i ON i."id" = cl."itemId"
+       WHERE c."id" = $1 AND c."kind" = 'delivery'`,
+      [conversationId, user.id],
+    )
+    const info = rows[0]
+    if (!info || info.role !== 'owner') return { ok: false, error: 'Solo el dueño del objeto puede confirmar que lo recibió.' }
+    if (info.claimStatus !== 'approved') return { ok: false, error: 'Esta entrega ya fue registrada.' }
+    await pool.query(`UPDATE "claims" SET "status" = 'delivered', "updatedAt" = now() WHERE "id" = $1`, [info.claimId])
+    await pool.query(`UPDATE "items" SET "status" = 'returned', "updatedAt" = now() WHERE "id" = $1`, [info.itemId])
+    await closeDeliveryConversation(info.claimId, `${user.name} confirmó que recibió "${info.item}". ¡Caso cerrado, gracias por ayudar!`)
+    const finders = await pool.query(`SELECT "userId" FROM "conversation_members" WHERE "conversationId" = $1 AND "role" = 'finder'`, [conversationId])
+    for (const finder of finders.rows) await notify(finder.userId, 'Entrega confirmada', `El dueño confirmó que recibió "${info.item}". ¡Gracias por ayudar a que regresara!`)
+    revalidatePath('/')
+    return { ok: true, message: '¡Listo! La entrega quedó registrada.' }
   } catch (error) {
     return failure(error)
   }

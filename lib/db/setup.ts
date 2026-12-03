@@ -124,6 +124,34 @@ CREATE TABLE IF NOT EXISTS "id_documents" (
   "reviewedAt" timestamptz
 );
 
+CREATE TABLE IF NOT EXISTS "conversations" (
+  "id" serial PRIMARY KEY,
+  "kind" text NOT NULL DEFAULT 'support',
+  "title" text NOT NULL,
+  "itemId" integer REFERENCES "items"("id") ON DELETE SET NULL,
+  "claimId" integer UNIQUE REFERENCES "claims"("id") ON DELETE CASCADE,
+  "status" text NOT NULL DEFAULT 'open',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS "conversation_members" (
+  "conversationId" integer NOT NULL REFERENCES "conversations"("id") ON DELETE CASCADE,
+  "userId" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "role" text NOT NULL DEFAULT 'student',
+  "lastReadAt" timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY ("conversationId", "userId")
+);
+
+CREATE TABLE IF NOT EXISTS "messages" (
+  "id" serial PRIMARY KEY,
+  "conversationId" integer NOT NULL REFERENCES "conversations"("id") ON DELETE CASCADE,
+  "userId" text REFERENCES "user"("id") ON DELETE SET NULL,
+  "body" text NOT NULL,
+  "createdAt" timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "messages_conversation_idx" ON "messages" ("conversationId", "createdAt");
+
 CREATE TABLE IF NOT EXISTS "notifications" (
   "id" serial PRIMARY KEY,
   "userId" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,

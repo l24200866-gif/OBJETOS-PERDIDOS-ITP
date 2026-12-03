@@ -1,4 +1,4 @@
-import { boolean, date, integer, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, date, integer, pgTable, primaryKey, serial, text, timestamp } from 'drizzle-orm/pg-core'
 
 export const user = pgTable('user', {
   id: text('id').primaryKey(),
@@ -126,4 +126,31 @@ export const idDocuments = pgTable('id_documents', {
   adminNote: text('adminNote'),
   uploadedAt: timestamp('uploadedAt', { withTimezone: true }).notNull().defaultNow(),
   reviewedAt: timestamp('reviewedAt', { withTimezone: true }),
+})
+
+// Mensajes entre estudiantes y administración para coordinar entregas
+export const conversations = pgTable('conversations', {
+  id: serial('id').primaryKey(),
+  kind: text('kind').notNull().default('support'),
+  title: text('title').notNull(),
+  itemId: integer('itemId').references(() => items.id, { onDelete: 'set null' }),
+  claimId: integer('claimId').unique().references(() => claims.id, { onDelete: 'cascade' }),
+  status: text('status').notNull().default('open'),
+  createdAt: timestamp('createdAt', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updatedAt', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const conversationMembers = pgTable('conversation_members', {
+  conversationId: integer('conversationId').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
+  userId: text('userId').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  role: text('role').notNull().default('student'),
+  lastReadAt: timestamp('lastReadAt', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.conversationId, table.userId] })])
+
+export const messages = pgTable('messages', {
+  id: serial('id').primaryKey(),
+  conversationId: integer('conversationId').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
+  userId: text('userId').references(() => user.id, { onDelete: 'set null' }),
+  body: text('body').notNull(),
+  createdAt: timestamp('createdAt', { withTimezone: true }).notNull().defaultNow(),
 })
