@@ -1081,3 +1081,6 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 
 /* Misma letra en cualquier dispositivo (no depende de la fuente del celular) */
 html, body, button, input, select, textarea { font-family: "Inter Variable", "Segoe UI", Arial, sans-serif; }
+/* v1.1: las imágenes llevan ancho y alto definidos; aquí se conserva su proporción */
+.sii-footer img, .access-tecnm { width: auto; }
+.brand-mark--logo img { width: 100%; height: 100%; object-fit: contain; }

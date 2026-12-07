@@ -119,7 +119,7 @@ export function PhotoPicker({ photo, onChange, label = 'Agrega una fotografía (
   return (
     <div className="photo-picker">
       {photo
-        ? <div className="photo-preview"><img src={photo} alt="Foto del objeto" /><div><strong>Foto lista</strong><small>Se enviará con tu reporte.</small><span className="photo-preview-actions"><button type="button" className="text-link" onClick={takePhoto}>Tomar otra</button><button type="button" className="text-link" onClick={() => galleryInput.current?.click()}>Elegir otra</button><button type="button" className="text-link danger-link" onClick={() => onChange(null)}>Quitar</button></span></div></div>
+        ? <div className="photo-preview"><img src={photo} alt="Foto del objeto" width={220} height={180} /><div><strong>Foto lista</strong><small>Se enviará con tu reporte.</small><span className="photo-preview-actions"><button type="button" className="text-link" onClick={takePhoto}>Tomar otra</button><button type="button" className="text-link" onClick={() => galleryInput.current?.click()}>Elegir otra</button><button type="button" className="text-link danger-link" onClick={() => onChange(null)}>Quitar</button></span></div></div>
         : <div className="photo-empty"><strong>{processing ? 'Procesando foto…' : label}</strong><small>{hint}</small>
             <div className="photo-buttons">
               <Button type="button" onClick={takePhoto} disabled={processing}><Camera data-icon="inline-start" /> Tomar foto</Button>

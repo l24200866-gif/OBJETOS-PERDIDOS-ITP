@@ -131,7 +131,7 @@ function ValidationSection({ reports, categories }: { reports: AdminReport[]; ca
             onSave={(values) => run(() => updateReport(selected.id, values), () => setEditing(false))}
           /> : <>
           <div className="review-facts"><span><small>Ubicación</small><strong>{selected.location}</strong></span><span><small>Fecha del {selected.type === 'found' ? 'hallazgo' : 'extravío'}</small><strong>{selected.date}</strong></span><span><small>Categoría</small><strong>{selected.category}</strong></span><span><small>Cuenta</small><strong>{selected.student} · Estudiante</strong></span></div>
-          <div className="review-description"><p className="eyebrow">DESCRIPCIÓN DEL OBJETO</p><p>{selected.description}</p>{selected.image && <img className="review-photo" src={selected.image} alt={`Foto de ${selected.name}`} />}</div>
+          <div className="review-description"><p className="eyebrow">DESCRIPCIÓN DEL OBJETO</p><p>{selected.description}</p>{selected.image && <img className="review-photo" src={selected.image} alt={`Foto de ${selected.name}`} width={900} height={675} loading="lazy" decoding="async" />}</div>
           <button className="text-link edit-toggle" onClick={() => { setEditing(true); setFeedback(null) }}><Pencil size={14} /> Editar contenido del reporte</button>
           </>}
           <label className="form-label" htmlFor="admin-comment">Comentario para el estudiante <small>Opcional si lo mantienes; obligatorio si lo das de baja.</small><textarea id="admin-comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Escribe una nota clara y respetuosa…" rows={3} /></label>
@@ -335,7 +335,7 @@ function ArchivedRows({ entry, open, onToggle }: { entry: ArchivedCase; open: bo
     <tr><td className="record-id">{entry.folio}</td><td><strong>{entry.title}</strong></td><td><span className={`status-chip ${entry.status === 'Entregado' ? 'status-published' : 'status-rejected'}`}><span />{entry.status}</span></td><td>{entry.date}</td><td><Button size="sm" variant="outline" onClick={onToggle}>{open ? 'Ocultar' : 'Ver información'}</Button></td></tr>
     {open && <tr className="record-detail-row"><td colSpan={5}>
       <div className="archived-detail">
-        {entry.image ? <img className="archived-photo" src={entry.image} alt={entry.title} /> : <div className="archived-photo archived-photo--empty"><Archive size={22} /></div>}
+        {entry.image ? <img className="archived-photo" src={entry.image} alt={entry.title} width={160} height={130} loading="lazy" decoding="async" /> : <div className="archived-photo archived-photo--empty"><Archive size={22} /></div>}
         <div>
           <div className="review-facts archived-facts">
             {fact('Categoría', entry.category)}
