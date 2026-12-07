@@ -87,9 +87,9 @@ export function IdUploadView({ userName, accountType, rejectedNote }: { userName
   return (
     <main className="id-gate">
       <header className="id-gate-brand">
-        <span className="brand-mark brand-mark--logo"><img src="/logos/itp.png" alt="Logo ITP" /></span>
+        <span className="brand-mark brand-mark--logo"><img src="/logos/itp.webp" width={157} height={120} alt="Logo ITP" /></span>
         <span className="access-form-brand-text"><small>TECNOLÓGICO NACIONAL DE MÉXICO</small><strong>Campus Pachuca</strong></span>
-        <img className="access-tecnm" src="/logos/tecnm.png" alt="Logo TecNM" />
+        <img className="access-tecnm" src="/logos/tecnm.webp" width={68} height={96} alt="Logo TecNM" />
       </header>
 
       <section className="id-gate-card">
@@ -104,7 +104,7 @@ export function IdUploadView({ userName, accountType, rejectedNote }: { userName
 
         <label className={`id-drop ${preview ? 'has-preview' : ''}`} htmlFor="id-photo">
           {preview
-            ? preview.startsWith('data:application/pdf') ? <span><FileText size={30} /><strong>{fileName}</strong><small>PDF listo para subir</small></span> : <img src={preview} alt="Vista previa de tu documento" />
+            ? preview.startsWith('data:application/pdf') ? <span><FileText size={30} /><strong>{fileName}</strong><small>PDF listo para subir</small></span> : <img src={preview} alt="Vista previa de tu documento" width={900} height={600} />
             : <span><Camera size={26} /><strong>{processing ? 'Procesando archivo…' : isStaff ? 'Elige una foto o PDF de tu documento' : 'Toma o elige una foto de tu credencial'}</strong><small>{isStaff ? 'JPG, PNG o PDF · Que se lean tu nombre y tu puesto' : 'JPG, PNG o PDF · Que se lean tu nombre, foto y No. de control'}</small></span>}
           <input id="id-photo" type="file" accept="image/*,application/pdf" onChange={handleFile} />
         </label>
@@ -137,9 +137,9 @@ function readAsDataUrl(file: File): Promise<string> {
 function GateBrand() {
   return (
     <header className="id-gate-brand">
-      <span className="brand-mark brand-mark--logo"><img src="/logos/itp.png" alt="Logo ITP" /></span>
+      <span className="brand-mark brand-mark--logo"><img src="/logos/itp.webp" width={157} height={120} alt="Logo ITP" /></span>
       <span className="access-form-brand-text"><small>TECNOLÓGICO NACIONAL DE MÉXICO</small><strong>Campus Pachuca</strong></span>
-      <img className="access-tecnm" src="/logos/tecnm.png" alt="Logo TecNM" />
+      <img className="access-tecnm" src="/logos/tecnm.webp" width={68} height={96} alt="Logo TecNM" />
     </header>
   )
 }

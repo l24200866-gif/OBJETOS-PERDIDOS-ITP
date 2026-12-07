@@ -38,9 +38,9 @@ export function ResetPasswordView({ token, invalid }: { token: string | null; in
   return (
     <main className="id-gate">
       <header className="id-gate-brand">
-        <span className="brand-mark brand-mark--logo"><img src="/logos/itp.png" alt="Logo ITP" /></span>
+        <span className="brand-mark brand-mark--logo"><img src="/logos/itp.webp" width={157} height={120} alt="Logo ITP" /></span>
         <span className="access-form-brand-text"><small>TECNOLÓGICO NACIONAL DE MÉXICO</small><strong>Campus Pachuca</strong></span>
-        <img className="access-tecnm" src="/logos/tecnm.png" alt="Logo TecNM" />
+        <img className="access-tecnm" src="/logos/tecnm.webp" width={68} height={96} alt="Logo TecNM" />
       </header>
       <section className="id-gate-card">
         <span className="id-gate-icon"><KeyRound /></span>

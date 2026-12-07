@@ -21,7 +21,7 @@ export function DocumentPreview({ source, label }: { source: string; label: stri
     }
   }, [isPdf, source])
 
-  if (!isPdf) return <a href={source} target="_blank" rel="noreferrer" className="document-image-link"><img src={source} alt={label} /></a>
+  if (!isPdf) return <a href={source} target="_blank" rel="noreferrer" className="document-image-link"><img src={source} alt={label} width={900} height={600} loading="lazy" decoding="async" /></a>
   return (
     <div className="document-pdf">
       <FileText size={32} />

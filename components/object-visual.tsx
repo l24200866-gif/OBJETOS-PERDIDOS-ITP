@@ -23,7 +23,7 @@ export function ObjectVisual({ item, compact = false }: { item: Pick<FoundItem, 
     <div className={`object-visual object-visual--${item.color}${compact ? ' object-visual--compact' : ''}${showImage ? ' object-visual--image' : ''}`}>
       {showImage ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img className="object-visual__image" src={item.image ?? undefined} alt={item.name} loading="lazy" onError={() => setImageFailed(true)} />
+        <img className="object-visual__image" src={item.image ?? undefined} width={480} height={360} decoding="async" alt={item.name} loading="lazy" onError={() => setImageFailed(true)} />
       ) : (
         <>
           <span className="object-visual__glow" aria-hidden="true" />
